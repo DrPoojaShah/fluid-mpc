@@ -53,10 +53,18 @@ Model predictive control handles constraints and delays in a unified way~\cite{m
 offers a route to reducing model error inside the control loop~\cite{hewing2020}. A lumped-parameter model of the
 blood-volume response to fluid infusion suited to such work was proposed by Bighamian, Reisner and
 Hahn~\cite{bighamian2016}, and its credibility for hemorrhage and resuscitation has been examined on animal
-data~\cite{parvinian2021}. Recently, Estiri and Mirinejad~\cite{estiri2026} proposed an uncertainty-aware stochastic
-predictive controller for personalized fluid resuscitation, built on a learned state-space model of mean arterial
-pressure. Our focus is complementary: a blood-volume model with an explicit infusion delay, and what can and cannot
-be proved about the resulting control problem.
+data~\cite{parvinian2021}.
+
+Closed-loop and predictive control of fluid resuscitation have been studied before. Jin, Bighamian and
+Hahn~\cite{jin2019fluid} developed an adaptive blood-volume controller based on a low-order model and compared it in
+silico with population-based PID control. Grant and Mirinejad~\cite{grant2023} proposed a receding-horizon controller
+for fluid dosing. Estiri and Mirinejad combined learned state-space models of mean arterial pressure with
+MPC~\cite{estiri2024} and, more recently, with uncertainty-aware stochastic MPC and online
+personalization~\cite{estiri2026}. In closed-loop drug infusion, transport delay has been included explicitly in
+adaptive control design~\cite{jin2019delay}. Accordingly, we do not claim novelty for MPC, or for learning inside MPC,
+in fluid resuscitation. To our knowledge, an explicit infusion delay in MPC of hemorrhage resuscitation with a
+blood-volume model, together with an exact characterization of the resulting limits on overload protection, has not
+been reported.
 
 The contributions are:
 \begin{enumerate}
@@ -266,7 +274,11 @@ $\tau$ (min) & $\sigma$ & $\gamma_w$ & $\gamma_v$ (min) & $\gamma_\eta$ & Bound 
 \paragraph{Virtual patients.} $K$ is sampled log-uniformly on $[0.028, 0.27]\,\mathrm{min}^{-1}$, $\rho$ uniformly on
 $[2.35, 4.45]$ and $V_{B0}$ uniformly on $[3.11, 5.56]$~L. The endpoints are taken from the ranges of fitted values
 reported in~\cite{bighamian2016,parvinian2021} ($\rho$ from the crystalloid protocols); sampling uniformly within them
-is a modeling choice. Training and test cohorts are generated from independent seeds.
+is a modeling choice. The unit of $K$ is not printed in~\cite{bighamian2016}; we take it to be $\mathrm{min}^{-1}$,
+consistent with~\cite{parvinian2021}. The range of $K$ combines fits to group-average human responses with fits to
+individual sheep (excluding the two animals whose fits the authors of~\cite{parvinian2021} judged nonphysiological).
+The lower endpoints of $K$ and $V_{B0}$ come from colloid protocols, so the sampled population is deliberately wider
+than a purely crystalloid one. Training and test cohorts are generated from independent seeds.
 
 \paragraph{Unmodeled dynamics.} To create structural model mismatch, the simulated plant contains two synthetic terms
 that the nominal model lacks: the linear fluid shift $Ke$, with $e=\Delta V_B - r_B$, is replaced by the saturating
@@ -404,6 +416,8 @@ The study has important limitations.
   \item It is entirely in silico. No animal or patient data were used to evaluate the controllers, and no clinical
         conclusion should be drawn.
   \item The unmodeled dynamics are synthetic, and the benefit of learning depends on them.
+  \item A single ratio $\rho$ governs the response to both infusion and blood loss. Fits to sheep data suggest that
+        the two ratios can differ substantially~\cite{parvinian2021}.
   \item The residual model is trained on true simulator states. In practice it would have to be identified from noisy
         measurements.
   \item The MPC is given the exact delay. Robustness to an uncertain or time-varying delay was not studied.
@@ -430,7 +444,7 @@ improved tracking over re-tuned PID and Smith-predictor controllers on held-out 
 \paragraph{Code availability.} Code, configurations and the trained model will be made available at
 \url{https://github.com/DrPoojaShah/fluid-mpc}.
 
-\begin{thebibliography}{9}
+\begin{thebibliography}{99}
 
 \bibitem{casadi}
 J.~A.~E. Andersson, J.~Gillis, G.~Horn, J.~B. Rawlings, and M.~Diehl.
@@ -450,17 +464,40 @@ Adaptive uncertainty-aware modeling and stochastic radial basis function predict
 resuscitation.
 arXiv:2609.21821, 2026.
 
+\bibitem{estiri2024}
+E.~Estiri and H.~Mirinejad.
+Variational autoencoder-based model predictive control for automated fluid resuscitation.
+In \emph{2024 IEEE EMBS International Conference on Biomedical and Health Informatics (BHI)}, 2024.
+\href{https://doi.org/10.1109/BHI62660.2024.10913618}{doi:10.1109/BHI62660.2024.10913618}.
+
 \bibitem{fridman2014}
 E.~Fridman.
 \emph{Introduction to Time-Delay Systems}.
 Birkh\"auser, 2014.
 \href{https://doi.org/10.1007/978-3-319-09393-2}{doi:10.1007/978-3-319-09393-2}.
 
+\bibitem{grant2023}
+J.~Grant and H.~Mirinejad.
+Optimal control of fluid dosing in hemorrhage resuscitation.
+arXiv:2312.06521, 2023.
+
 \bibitem{hewing2020}
 L.~Hewing, K.~P. Wabersich, M.~Menner, and M.~N. Zeilinger.
 Learning-based model predictive control: Toward safe learning in control.
 \emph{Annual Review of Control, Robotics, and Autonomous Systems}, 3:269--296, 2020.
 \href{https://doi.org/10.1146/annurev-control-090419-075625}{doi:10.1146/annurev-control-090419-075625}.
+
+\bibitem{jin2019fluid}
+X.~Jin, R.~Bighamian, and J.-O. Hahn.
+Development and in silico evaluation of a model-based closed-loop fluid resuscitation control algorithm.
+\emph{IEEE Transactions on Biomedical Engineering}, 66(7):1905--1914, 2019.
+\href{https://doi.org/10.1109/TBME.2018.2880927}{doi:10.1109/TBME.2018.2880927}.
+
+\bibitem{jin2019delay}
+X.~Jin, C.-S. Kim, S.~T. Shipley, G.~A. Dumont, and J.-O. Hahn.
+Semi-adaptive closed-loop control for infusion of medications with transport delay in clinical effects.
+\emph{Journal of Computational and Nonlinear Dynamics}, 14(10):101003, 2019.
+\href{https://doi.org/10.1115/1.4042686}{doi:10.1115/1.4042686}.
 
 \bibitem{mayne2000}
 D.~Q. Mayne, J.~B. Rawlings, C.~V. Rao, and P.~O.~M. Scokaert.
