@@ -19,6 +19,9 @@ class Scenario:
     u_max: float = 150.0           # mL/min
     du_max: float = 30.0           # mL/min per step
     residual: PlantResidual | None = None   # synthetic unmodeled dynamics in the TRUE plant
+    hem2_start_min: float = 0.0    # optional second bleed (off when hem2_fraction = 0)
+    hem2_fraction: float = 0.0
+    hem2_duration_min: float = 0.0
 
     @classmethod
     def from_config(cls, cfg: dict) -> "Scenario":
@@ -31,10 +34,14 @@ class Scenario:
 
 
 def hemorrhage_profile(p: PatientParams, sc: Scenario, T: float, n: int) -> np.ndarray:
-    """v_k [mL/min]: constant-rate bleed from t = 0 for hem_duration_min."""
+    """v_k [mL/min]: constant-rate bleed from t = 0 for hem_duration_min, plus an optional second bleed."""
     rate = sc.hem_fraction * p.V_B0 / sc.hem_duration_min
     t = np.arange(n) * T
-    return np.where(t < sc.hem_duration_min, rate, 0.0)
+    v = np.where(t < sc.hem_duration_min, rate, 0.0)
+    if sc.hem2_fraction > 0:
+        on = (t >= sc.hem2_start_min) & (t < sc.hem2_start_min + sc.hem2_duration_min)
+        v = v + np.where(on, sc.hem2_fraction * p.V_B0 / sc.hem2_duration_min, 0.0)
+    return v
 
 
 def run_closed_loop(p: PatientParams, controller, sc: Scenario, cfg: SamplingConfig,

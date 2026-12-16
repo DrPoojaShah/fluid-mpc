@@ -1,0 +1,8 @@
+# Proportional gains selected on the training cohort by experiments/run_sweep.py
+# (nonlinear.yaml; Ki = 0 was selected in every case).
+tau1_noise0.002: {pid: 0.6, smith: 0.8}
+tau1_noise0.006: {pid: 0.2, smith: 0.2}
+tau3_noise0.002: {pid: 0.2, smith: 0.4}
+tau3_noise0.006: {pid: 0.2, smith: 0.2}
+tau5_noise0.002: {pid: 0.1, smith: 0.2}
+tau5_noise0.006: {pid: 0.1, smith: 0.1}

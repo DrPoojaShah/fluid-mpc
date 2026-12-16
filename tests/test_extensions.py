@@ -83,3 +83,11 @@ def T_g(r, cfg, z):
     g = r.rate_n(P, z[:2])
     out = np.zeros_like(z); out[:2] = cfg.T * g
     return out
+
+
+def test_second_hemorrhage_removes_the_right_volume():
+    from src.simulation import hemorrhage_profile
+    sc = Scenario(hem2_start_min=50.0, hem2_fraction=0.05, hem2_duration_min=5.0)
+    v = hemorrhage_profile(P, sc, 0.5, 240)
+    assert np.isclose(v.sum() * 0.5, 0.15 * P.V_B0)
+    assert v[60] == 0.0 and v[102] > 0.0
