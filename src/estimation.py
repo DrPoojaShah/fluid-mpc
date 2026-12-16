@@ -69,3 +69,14 @@ class LinearKF:
         K = P @ self.H.T @ np.linalg.inv(S)
         Pp = (np.eye(3) - K @ self.H) @ P
         return float(np.sqrt((self.H @ Pp @ self.H.T)[0, 0]))
+
+    def steady_gain(self, iters: int = 5000):
+        """Steady-state Kalman gain L (3x1) and prior covariance, for closed-loop analysis."""
+        P = self.P0.copy()
+        for _ in range(iters):
+            S = self.H @ P @ self.H.T + self.R
+            K = P @ self.H.T @ np.linalg.inv(S)
+            Pp = (np.eye(3) - K @ self.H) @ P
+            P = self.F @ Pp @ self.F.T + self.Q
+        S = self.H @ P @ self.H.T + self.R
+        return P @ self.H.T @ np.linalg.inv(S), P

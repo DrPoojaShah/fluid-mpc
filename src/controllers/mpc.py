@@ -39,6 +39,15 @@ class MPCWeights:
     v_decay: float = 1.0     # predicted hemorrhage rate decays as v_hat * v_decay**i over the horizon
 
 
+def terminal_cost_matrix(Az, Bz, w: "MPCWeights"):
+    """LQR cost-to-go of the delay-augmented model; the MPC terminal weight P."""
+    nz = Az.shape[0]
+    Qz = np.zeros((nz, nz)); Qz[0, 0] = w.Q
+    Rr = np.array([[max(w.Ru, w.Rd)]])   # moderate R keeps P well conditioned
+    P = solve_discrete_are(Az, Bz, Qz + 1e-9 * np.eye(nz), Rr)
+    return 0.5 * (P + P.T)
+
+
 def augmented_model(nominal: PatientParams, cfg: SamplingConfig):
     Ad, Bd = discretize_zoh(nominal, cfg.T)
     d = cfg.d
@@ -83,10 +92,7 @@ class MPC:
         Az, Bz, Ev = self.Az, self.Bz, self.Ev
         nz = Az.shape[0]
         Cz = np.zeros((1, nz)); Cz[0, 0] = 1.0
-        Qz = np.zeros((nz, nz)); Qz[0, 0] = w.Q
-        Rr = np.array([[max(w.Ru, w.Rd)]])   # moderate R keeps P well conditioned
-        P = solve_discrete_are(Az, Bz, Qz + 1e-9 * np.eye(nz), Rr)
-        P = 0.5 * (P + P.T)
+        P = terminal_cost_matrix(Az, Bz, w)
         self.z_ref = np.zeros(nz); self.z_ref[:2] = self.y_ref
 
         self.cost_scale = 1e4   # normalized-unit costs are tiny; rescale for QP-solver conditioning
