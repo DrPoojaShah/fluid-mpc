@@ -1,48 +1,36 @@
-# Novelty check (working notes)
+# Novelty check
 
-Scope and limits of this check: three web searches, plus a read of the closest paper's abstract page and (verbatim)
-roughly the first half of its HTML. **Absence of a feature below means "not found in what I read", not "does not
-exist".** The other items are search leads that were **not read**.
+Checked 16 Dec 2026 with web searches and by reading the closest papers where they were publicly available.
+**"Not found" means not found in what was read. It is not proof that no such work exists.**
 
-## Closest work: Estiri & Mirinejad, arXiv:2609.21821 (submitted 18 Sep 2026, v1, no venue stated)
+## Closest work
 
-*Adaptive Uncertainty-Aware Modeling and Stochastic Radial Basis Function Predictive Control for Personalized Fluid Resuscitation.*
-Kent State University. https://arxiv.org/abs/2609.21821
+| Work | What was read | Controller | Controlled variable | Infusion delay modelled? | Theorems? |
+|---|---|---|---|---|---|
+| Jin, Bighamian, Hahn, IEEE TBME 66(7):1905-1914, 2019, doi:10.1109/TBME.2018.2880927 | **Abstract only** | Adaptive control on a low-order blood-volume model; compared with population PID | Blood volume | Not mentioned in abstract; **full text needed** | Not mentioned in abstract; **full text needed** |
+| Grant, Mirinejad, arXiv:2312.06521, 2023 | Full-text search of the 4-page PDF | Receding horizon (MPC), RBF-Galerkin; compared with PID; preliminary | see paper | Not found | Not found |
+| Estiri, Mirinejad, "Variational Autoencoder-Based Model Predictive Control for Automated Fluid Resuscitation", https://par.nsf.gov/servlets/purl/10590862 | Full-text search of the 5-page PDF; venue still to be identified | MPC on a learned state-space model; compared with PID | Mean arterial pressure | Not found | Not found |
+| Estiri, Mirinejad, arXiv:2609.21821, 2026 | Full-text search of the 12-page PDF | Stochastic RBF-MPC on a learned uncertainty-aware model, online adaptation | Mean arterial pressure | Not found | Not found |
+| Jin, Kim, Shipley, Dumont, Hahn, J. Comput. Nonlinear Dyn. 14(10):101003, 2019, doi:10.1115/1.4042686 | Abstract only | Adaptive pole placement, delay via Pade approximation | Cardiovascular variable under a **sedative** (not fluid) | **Yes**, for drug infusion | Not mentioned in abstract |
 
-Reliability: abstract and Sections I to II-B (start) verbatim; Sections III to VI (setup, results, limitations) come from a
-machine summary of the HTML and the PDF could not be parsed. **Check every number below against the PDF before
-publishing a comparison.**
+## What is not new
 
-| | Estiri & Mirinejad | This repo |
-|---|---|---|
-| Patient model for control | Neural state-space model of mean arterial pressure (variational, uncertainty-aware); not the Bighamian blood-volume model as the control model | Bighamian-Reisner-Hahn lumped blood-volume model |
-| Controlled variable | MAP (mmHg) | Blood volume change, `dV_B / V_B0` |
-| Infusion delay | Not in the equations read; summary says not discussed | Explicit, built into the prediction model and the estimator |
-| Controller | Chance-constrained MPC with RBF trajectory parameterization, solved as an NLP (SLSQP) | QP-structured MPC with delay-augmented model, Kalman/EKF hemorrhage estimator, optional learned residual |
-| Learning | Network model fine-tuned online from simulated-patient data | Small MLP residual `g_hat` of the sampled model, fixed after offline training |
-| Uncertainty | Chance constraint on predicted MAP (95%) | Noise-based margin; exact worst-case analysis of overload (Prop. 2) |
-| Theory | None found in the verbatim parts; the abstract's "stable" is empirical | Positivity lemma, exact overload characterization, `l_inf` tracking bound (limits stated in `theory.md`) |
-| Evaluation | Sheep data (16 animals), human data (10 subjects, sessions), virtual-patient generator; baselines Q-MPC, sQ-MPC | Synthetic virtual patients only; tuned PID, tuned Smith-PID, linear MPC, known-residual oracle |
+- MPC or receding-horizon control for fluid resuscitation (Grant and Mirinejad 2023; Estiri and Mirinejad).
+- Machine learning inside MPC for fluid resuscitation (Estiri and Mirinejad).
+- Model-based closed-loop control of blood volume (Jin, Bighamian and Hahn 2019).
+- Compensating transport delay in closed-loop drug infusion (Jin et al. 2019).
 
-**What this suggests we can claim, carefully.** Among the work I reviewed, this repo treats the infusion delay
-explicitly in an MPC for fluid resuscitation and pairs it with analysis (exact overload-protection limits and a
-computable tracking bound), where the closest paper reports neither delay nor theorems.
+None of these should be claimed as a contribution, and all should be cited.
 
-**What we cannot claim.** Performance advantage over their method (different plant, variable and data; no head-to-head
-comparison); clinical relevance; any validation on real data. They have animal and human data, which we do not.
+## What appears to be new, among the work found
 
-## Search leads, not yet read (verify before citing)
+1. An explicit infusion delay in MPC for hemorrhage fluid resuscitation with a blood-volume model.
+2. The exact finite-horizon characterization of when volume overload can be prevented (positivity + ramp-down argument).
+3. A controlled measurement of how much a learned residual adds, against re-tuned baselines and a known-form oracle.
 
-- arXiv:2312.06521, "Optimal Control of Fluid Dosing in Hemorrhage Resuscitation" (a receding-horizon controller; reported as preliminary).
-- Jin, Bighamian, Hahn, in silico evaluation of a model-based closed-loop fluid resuscitation algorithm (IEEE TBME 2019 per a citation seen in search results; details unverified).
-- Hahn-group robust and adaptive closed-loop designs for hemorrhage resuscitation with blood-pressure feedback, one with circle-criterion stability analysis (found in search results, authors and years unverified).
-- A hardware-in-the-loop test bed for fluid-resuscitation controllers (Mirinejad, Hahn and others; unverified).
-- arXiv:2401.06299 appeared in search results; its content was not checked.
+Suggested wording: "To our knowledge, ...", with the search date.
 
-Specific question to settle by reading these: does any of them model an infusion delay or give guarantees? A
-delay-focused search (Smith predictor, dead time, resuscitation) is the next step.
+## Still open
 
-## Positioning for the paper
-
-Lead with: delay-aware, model-based, with provable structure (positivity, finite-horizon overload limits, tracking
-bound), and an honest account of where learning helps. Do not lead with "outperforms learning-based MPC".
+- Read the full text of Jin, Bighamian and Hahn (2019) for any delay treatment or stability proof. It is paywalled.
+- Search IEEE Xplore / Scopus through a university library before submission; web search does not cover them well.
