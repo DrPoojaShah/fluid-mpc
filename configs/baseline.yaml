@@ -1,0 +1,12 @@
+# Scenario and controller settings for the PID baseline (code-development values).
+sampling:   {T: 0.5, tau: 1.0}      # min
+horizon_min: 120.0
+noise_std: 0.002                     # std of eta, in units of dV_B/V_B0 (assumed)
+hemorrhage: {fraction: 0.10, duration_min: 10.0}   # fraction of V_B0 lost, constant rate
+y_max: 0.01                          # safety limit on dV_B/V_B0 (assumed; not from the literature)
+y_ref: 0.0                           # target dV_B/V_B0 (restore to baseline)
+pump:       {u_max: 150.0, du_max: 30.0}           # mL/min, mL/min per step (assumed)
+pid:        {Kp: 0.40, Ki: 0.0, Kd: 0.0, d_filter: 0.2}  # grid-tuned on TRAIN cohort (baseline scenario) for IAE + overload penalty; P-only won because the plant already integrates   # gains on normalized error, scaled by V_B0
+mpc:        {N: 30, Q: 1.0, Rd: 20.0, Ru: 0.0, Ws: 1000.0, tighten_c: 3.0, v_decay: 0.6}   # horizon 15 min; v_decay chosen on the TRAIN cohort (8 patients)
+nominal_model: {K: 0.087, rho: 3.4}   # population-typical values used by the MPC (geometric mean of K range, mid rho)
+# residual:  {shift_sat: 0.005, urine_gain: 0.02}   # SYNTHETIC unmodeled plant dynamics; enabled in configs/nonlinear.yaml

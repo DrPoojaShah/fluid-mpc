@@ -1,0 +1,7 @@
+numpy
+scipy
+matplotlib
+pandas
+pyyaml
+pytest
+# next: casadi (MPC), filterpy (EKF/UKF), torch or gpytorch (residual model)

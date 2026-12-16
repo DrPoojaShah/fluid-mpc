@@ -1,0 +1,32 @@
+# Virtual-patient parameter ranges, taken from the literature (see per-line sources).
+#
+# STATUS: values were read from the Frontiers HTML of both papers by an automated
+# fetch whose text extraction dropped the equations. Table numbers below MUST be
+# re-checked by hand against the PDFs before submission. The ranges are min-max of
+# the *reported fitted values* (7 group-average fits, humans, and 20 individual
+# sheep), not confidence intervals of a population distribution; sampling
+# uniformly inside them is a modelling choice, not a published distribution.
+#
+# Sources
+#   [B16] Bighamian, Reisner & Hahn 2016, Front. Physiol. 7:390,
+#         https://doi.org/10.3389/fphys.2016.00390 (Table 2: 7 human infusion protocols)
+#   [P21] Parvinian et al. 2021, Front. Physiol. 12:705222,
+#         https://doi.org/10.3389/fphys.2021.705222 (Table 3: 20 sheep, K_p in 1/min)
+
+# K [1/min], log-uniform.  [B16] Table 2: 0.028-0.147 (unit not stated in the
+# extracted text; assumed 1/min).  [P21] Table 3: 0.07-0.27 1/min.  Union used.
+K:    {low: 0.028, high: 0.27}
+
+# rho [-], uniform (rho = alpha in [B16]).
+#  [B16] crystalloids (Ringer's / saline): 2.35-4.45; colloids: 0.34-0.45;
+#        alpha fell with larger pre-infusion hemorrhage (4.45 -> 2.57 for 0 -> 900 mL).
+#  [P21] fixed alpha_u = 3 for Ringer's; alpha_v (a separate loss ratio, not used
+#        by our single-rho model) was 0.35-3.20.
+# Default = crystalloid range, because the scenario models crystalloid resuscitation.
+rho:  {low: 2.35, high: 4.45}
+# For a stress test across fluid types / hemorrhage states use {low: 0.34, high: 4.45}.
+
+# V_B0 [mL], uniform.  [B16] Table 2 fitted V_B0: 3.11-5.56 L (the fit is not a
+# measured blood volume; the paper notes estimates differ from nominal values).
+# [P21] gives no mL value (ICG-measured, sheep).  Humans in [B16] weighed 65-95 kg.
+V_B0: {low: 3110.0, high: 5560.0}
