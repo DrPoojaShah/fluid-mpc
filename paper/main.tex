@@ -1,0 +1,486 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\title{Learning-Assisted Model Predictive Control of Fluid Resuscitation\\
+with Infusion Delay: Overload Limits and a Simulation Study}
+\author{Pooja J. Shah\\ \small [Affiliation] \quad [Corresponding e-mail]}
+\date{Draft, December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Automated intravenous fluid infusion after hemorrhage must cope with an unknown bleeding rate, patient-to-patient
+variability, measurement noise, one-sided actuation, and a delay between a pump command and its effect. We study this
+problem for a lumped-parameter blood-volume model extended with an infusion delay. We formulate a model predictive
+controller (MPC) whose prediction model contains the delay, combine it with a Kalman filter that estimates the
+hemorrhage rate, and add a neural-network model of the unmodeled dynamics. We show that the sampled model is a
+positive system, which yields an exact necessary and sufficient condition for avoiding volume overload over a finite
+horizon under bounded model error, and shows that no controller can give such a guarantee over an infinite horizon
+against persistent model error. We also give a computable $\ell_\infty$ tracking-error bound for the regime in which no
+constraint is active. In simulation on held-out virtual patients with synthetic unmodeled dynamics and delays of 3 and
+5~min, the MPC reduces the integral of absolute error relative to a re-tuned PID controller by 9--16\% on average, and
+the learning-assisted MPC by 16--27\%. Learning improves on the linear MPC by 4--12\%. The MPC controllers exceed the
+overload limit in many high-noise simulations, and we report this as an open limitation. The study is in silico only
+and makes no clinical claims.
+\end{abstract}
+
+\section{Introduction}
+
+After a hemorrhage, fluid must be given fast enough to restore circulating volume and slowly enough to avoid
+overload. From a control point of view the problem has several features that interact. The main disturbance, the
+bleeding rate, is unknown and can change abruptly. Parameters of the fluid response vary between patients. The
+actuator is one-sided, since a pump can add fluid but cannot withdraw it. Finally, a command takes effect only after
+a delay, which limits the gain of output-feedback controllers and means that fluid already ``in transit'' cannot be
+recalled.
+
+Model predictive control handles constraints and delays in a unified way~\cite{mayne2000}, and learning-based MPC
+offers a route to reducing model error inside the control loop~\cite{hewing2020}. A lumped-parameter model of the
+blood-volume response to fluid infusion suited to such work was proposed by Bighamian, Reisner and
+Hahn~\cite{bighamian2016}, and its credibility for hemorrhage and resuscitation has been examined on animal
+data~\cite{parvinian2021}. Recently, Estiri and Mirinejad~\cite{estiri2026} proposed an uncertainty-aware stochastic
+predictive controller for personalized fluid resuscitation, built on a learned state-space model of mean arterial
+pressure. Our focus is complementary: a blood-volume model with an explicit infusion delay, and what can and cannot
+be proved about the resulting control problem.
+
+The contributions are:
+\begin{enumerate}
+  \item a delay-augmented MPC with hemorrhage-rate estimation and an optional learned residual model
+        (Section~\ref{sec:control});
+  \item a positivity property of the sampled model and, from it, an exact characterization of the best achievable
+        finite-horizon overload protection, together with an impossibility statement for the infinite horizon
+        (Section~\ref{sec:overload});
+  \item a computable tracking-error bound for the unconstrained regime, with an explicit account of its looseness
+        (Section~\ref{sec:tracking});
+  \item a simulation study against a re-tuned PID and a re-tuned Smith-predictor PID, with paired per-patient
+        comparisons, an oracle that bounds what learning can gain, and a report of where the controllers fail
+        (Section~\ref{sec:experiments}).
+\end{enumerate}
+
+\section{Model and problem}
+
+\subsection{Blood-volume dynamics with delay}
+
+Let $\Delta V_B$ (mL) be the change in blood volume from its pre-hemorrhage value and $r_B$ (mL) the target volume
+change of the model of~\cite{bighamian2016}. With infusion rate $u$ and hemorrhage rate $v$ (mL/min),
+\begin{align}
+\frac{d}{dt}\Delta V_B(t) &= u(t-\tau) - v(t) - K\big(\Delta V_B(t) - r_B(t)\big), \label{eq:dv}\\
+\frac{d}{dt} r_B(t) &= \frac{u(t-\tau) - v(t)}{1+\rho}, \label{eq:rb}
+\end{align}
+where $K>0$ is the fluid-shift gain and $\rho>0$ the target volume ratio (denoted $\alpha$ in~\cite{bighamian2016}).
+The infusion delay $\tau$ is our extension. The measurement is $\Delta V_B/V_{B0} + \eta$, where $V_{B0}$ is the initial
+blood volume and $\eta$ is measurement noise, also our addition.
+
+\subsection{Sampled, delay-augmented model}
+
+We work in volume-normalized units, $x = [\Delta V_B, r_B]^\top/V_{B0}$, with $u$ and $v$ normalized by $V_{B0}$
+(units $\mathrm{min}^{-1}$). Let $T$ be the sampling period and $\tau = dT$ with $d\ge 1$ an integer. With inputs held
+constant over each period, exact discretization of \eqref{eq:dv}--\eqref{eq:rb} for nominal parameters gives
+\begin{equation}
+x_{k+1} = A_x x_k + B_x(u_{k-d} - v_k) + T g(x_k), \label{eq:sampled}
+\end{equation}
+where $g$ collects everything the nominal linear model misses, including nonlinear effects and the difference between
+patient and nominal parameters. Stacking the $d$ commands in transit,
+$z_k = [x_k^\top, u_{k-d},\dots,u_{k-1}]^\top$, gives
+\begin{equation}
+z_{k+1} = A z_k + B u_k + E_v v_k + E_w w_k, \qquad y_k = C z_k = \Delta V_{B,k}/V_{B0},
+\end{equation}
+with $w_k = T g(x_k) \in \mathbb{R}^2$.
+
+\subsection{Control objective}
+
+The controller should drive $y$ to $y_{\mathrm{ref}}=0$ subject to the pump constraints
+\begin{equation}
+0 \le u_k \le u_{\max}, \qquad |u_k - u_{k-1}| \le \Delta u_{\max}, \label{eq:pump}
+\end{equation}
+while limiting overload, $y_k \le y_{\max}$. The pump constraints are hard. Whether the overload constraint can be
+enforced is the subject of Section~\ref{sec:overload}.
+
+\section{Controller}\label{sec:control}
+
+\paragraph{Estimation.} The unknown hemorrhage rate is appended to the state as a random walk, and $(x_k, v_k)$ is
+estimated from the noisy volume measurement by a Kalman filter. Since the commands in transit are known to the
+controller, the delay does not enter the filter. When a residual model is used, its contribution is added to the
+prediction step, giving an extended Kalman filter.
+
+\paragraph{Predictive controller.} At each step, with estimate $(\hat z_k, \hat v_k)$, the controller solves
+\begin{align}
+\min_{u_{\cdot},\,s_{\cdot}\ge 0}\quad & \sum_{i=0}^{N-1} \Big[ Q\,(y_{i+1}-y_{\mathrm{ref}})^2 + R\,(u_i-u_{i-1})^2
+   + W s_i^2 \Big] + \|z_N - z_{\mathrm{ref}}\|_P^2 \label{eq:mpc}\\
+\text{s.t.}\quad & z_{i+1} = A z_i + B u_i + E_v \lambda^i \hat v_k + E_w T\hat g(z_i), \quad z_0 = \hat z_k, \nonumber\\
+& 0 \le u_i \le u_{\max}, \quad |u_i - u_{i-1}| \le \Delta u_{\max}, \quad
+  y_{i+1} \le y_{\max} - m + s_i, \nonumber
+\end{align}
+and applies $u_0$. Here $\hat g \equiv 0$ for the linear MPC. The factor $\lambda\in(0,1]$ encodes the expectation that a
+bleed will not persist over the whole horizon; without it the controller overshoots substantially when the bleeding
+stops. The margin $m$ is three standard deviations of the stationary estimation error of $y$ and accounts for noise
+only. The slack $s$ keeps the problem feasible. $P$ is an LQR cost-to-go; no terminal set is imposed. The applied
+command is projected onto \eqref{eq:pump}, so the pump constraints hold regardless of model error or solver outcome.
+
+\paragraph{Residual model.} $\hat g$ is a multilayer perceptron with two hidden layers of 32 $\tanh$ units, taking the
+normalized state $x$ as its only input and shared across patients. It is trained by least squares on one-step
+residuals of \eqref{eq:sampled} from simulated trajectories of training patients under randomized infusion and
+hemorrhage inputs (48 patients, split by patient into 40 for fitting and 8 for early stopping).
+
+\section{Analysis}
+
+Throughout this section $A$ and $B$ refer to the nominal delay-augmented model.
+
+\subsection{Positivity}
+
+\begin{lemma}\label{lem:pos}
+For any $K>0$, $\rho>-1$ and $T>0$, $A \ge 0$ and $B \ge 0$ entrywise. Consequently $y_i$ is nondecreasing in each
+infusion command and in each component of each $w_j$, and nonincreasing in each $v_j$.
+\end{lemma}
+\begin{proof}
+The continuous-time state matrix $A_c = \left[\begin{smallmatrix} -K & K\\ 0 & 0\end{smallmatrix}\right]$ is Metzler, so
+$e^{A_c t} = e^{-Kt}e^{(A_c+KI)t} \ge 0$ for $t\ge 0$. With $B_c = [1,\,1/(1+\rho)]^\top \ge 0$ we have
+$B_x = \int_0^T e^{A_c s}B_c\,ds \ge 0$. The delay states form a shift register with entries $0$ and $1$. Hence
+$A\ge0$, $B\ge0$, and $E_v$, which equals $-B_x$ on the physical states and zero elsewhere, is nonpositive. The
+monotonicity claims follow from the variation-of-constants formula.
+\end{proof}
+
+\subsection{Limits of overload protection}\label{sec:overload}
+
+Define the \emph{ramp-down} sequence $\underline u_i = \max\{u_{-1} - (i+1)\Delta u_{\max},\, 0\}$, $i\ge 0$, and let
+$\underline y_i(z_0)$ be the output of the nominal model from $z_0$ under $\underline u$ with $v\equiv 0$, $w\equiv 0$.
+For a bound $\bar w \ge 0$ define
+\begin{equation}
+\delta_i = \bar w \sum_{j=0}^{i-1} C A^j \mathbf{e}, \qquad \mathbf{e} = [1,1,0,\dots,0]^\top. \label{eq:delta}
+\end{equation}
+
+\begin{proposition}\label{prop:overload}
+Let $z_0$ be given and fix a horizon $H$. There exists an input policy satisfying \eqref{eq:pump} that guarantees
+$y_i \le y_{\max}$ for all $i=1,\dots,H$, for every $v_j \ge 0$ and every $\|w_j\|_\infty \le \bar w$, if and only if
+\begin{equation}
+\underline y_i(z_0) + \delta_i \le y_{\max}, \qquad i = 1,\dots,H. \label{eq:iff}
+\end{equation}
+\end{proposition}
+\begin{proof}
+By induction on $i$, any sequence satisfying \eqref{eq:pump} has $u_i \ge \underline u_i$. By Lemma~\ref{lem:pos}, the
+output under any admissible input is therefore at least the output under $\underline u$ for the same disturbances,
+and among admissible disturbances the output is largest for $v\equiv 0$ and $w_j \equiv \bar w[1,1]^\top$, for which it
+equals $\underline y_i(z_0) + \delta_i$ under $\underline u$.
+\emph{Sufficiency}: apply $\underline u$ in open loop. \emph{Necessity}: if \eqref{eq:iff} fails for some $i$, then
+under the disturbance $v\equiv 0$, $w_j \equiv \bar w[1,1]^\top$ every admissible input sequence, however it was
+generated, gives $y_i \ge \underline y_i(z_0)+\delta_i > y_{\max}$.
+\end{proof}
+
+\begin{corollary}
+The mode associated with $r_B$ is marginally stable, so $CA^j\mathbf{e}$ converges to a positive constant and
+$\delta_i \to \infty$ linearly whenever $\bar w>0$. Hence no controller can guarantee $y_i \le y_{\max}$ for all
+$i \ge 1$ against all disturbances with $\|w_j\|_\infty \le \bar w$.
+\end{corollary}
+
+Proposition~\ref{prop:overload} separates two sources of overload: fluid already committed, which enters through
+$\underline y_i$, and model error, which enters through $\delta_i$. It also gives a precise role to learning. If
+$\bar w = T\varepsilon$, a smaller model-error bound $\varepsilon$ lengthens the horizon over which protection is
+possible. For our nominal model and $\tau=3$~min, the supremum of the residual observed along closed-loop trajectories
+of eight held-out patients is $2.96\times10^{-3}\,\mathrm{min}^{-1}$ without learning and
+$1.03\times10^{-3}\,\mathrm{min}^{-1}$ with the learned model. In the most favorable case $\underline y_i = 0$ and with
+$y_{\max}=1\%$, \eqref{eq:iff} then holds up to 3.0~min and 9.5~min respectively (Figure~\ref{fig:margin}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.66\linewidth]{figures/overload_margin.pdf}
+\caption{Worst-case margin $\delta_i$ from \eqref{eq:delta} for the two measured model-error levels
+($\tau=3$~min). Protection against all admissible disturbances is impossible beyond the point where the curve crosses
+the overload limit.}
+\label{fig:margin}
+\end{figure}
+
+\begin{remark}
+Applying Proposition~\ref{prop:overload} to the prediction model \emph{including} $\hat g$ additionally requires that
+model to be order-preserving on the operating region. A generic neural network does not guarantee this, and we do not
+enforce it. The learned-model horizon above should be read as the implication of the smaller error bound for the
+nominal positive model.
+\end{remark}
+
+\subsection{Tracking error in the unconstrained regime}\label{sec:tracking}
+
+When no inequality constraint in \eqref{eq:mpc} is active and $\hat g\equiv 0$, the first move of the controller is a
+linear function $u_0 = K_z \hat z_k + K_v \hat v_k$. With the steady-state Kalman filter, the closed loop is an LTI
+system
+\begin{equation}
+\xi_{k+1} = A_{cl}\xi_k + B_w w_k + B_v v_k + B_\eta \eta_k, \qquad y_k = C_e \xi_k,
+\end{equation}
+where $\xi_k$ stacks $z_k$ and the filter's prior estimate.
+
+\begin{theorem}\label{thm:track}
+Suppose $\rho(A_{cl})<1$, $\xi_0=0$, and $\|w_k\|_\infty\le\bar w$, $|v_k|\le\bar v$, $|\eta_k|\le\bar\eta$ for all $k$.
+Then for all $k$,
+\begin{equation}
+|y_k| \le \gamma_w \bar w + \gamma_v \bar v + \gamma_\eta \bar\eta, \qquad
+\gamma_\bullet = \sum_{j\ge 0}\big\| C_e A_{cl}^j B_\bullet\big\|_1 .
+\end{equation}
+\end{theorem}
+\begin{proof}
+Each channel is the convolution of its input with the impulse response $C_eA_{cl}^jB_\bullet$, whose absolute sum is
+finite because $\rho(A_{cl})<1$; the bound is the standard $\ell_1$-norm bound on the induced $\ell_\infty$ gain.
+\end{proof}
+
+Table~\ref{tab:gains} evaluates the bound. It is valid but conservative: it must cover a worst-case hemorrhage signal
+with $0 \le v_k \le \bar v$, and the closed loop has a slow mode with modulus $0.990$, which makes the $\ell_1$ gains
+large. As a consistency check, the same LTI closed loop driven by the actual 10~min bleed (no noise, $w=0$) has a worst
+deficit of 2.6\%, 4.1\% and 5.5\% of $V_{B0}$ for $\tau=1,3,5$~min, comparable in size and in growth with delay to the
+mean worst deficits of the full constrained simulations. Theorem~\ref{thm:track} does not cover intervals where a
+constraint is active (in particular $u_k = 0$ after the bleeding stops), nor the nonlinear MPC with $\hat g\neq0$.
+
+\begin{table}[t]
+\centering
+\caption{Constants and bound of Theorem~\ref{thm:track}; $T=0.5$~min, $\bar v = 0.01\,\mathrm{min}^{-1}$,
+$\bar\eta = 3\sigma$, $\bar w = T\varepsilon$ with $\varepsilon = 2.96\times10^{-3}\,\mathrm{min}^{-1}$.}
+\label{tab:gains}
+\begin{tabular}{cccccc}
+\toprule
+$\tau$ (min) & $\sigma$ & $\gamma_w$ & $\gamma_v$ (min) & $\gamma_\eta$ & Bound on $|y_k|$ \\
+\midrule
+1 & 0.002 & 25.8 & 3.43 & 1.40 & 0.081 \\
+3 & 0.002 & 45.2 & 4.94 & 1.35 & 0.124 \\
+5 & 0.002 & 62.6 & 6.27 & 1.29 & 0.163 \\
+3 & 0.006 & 46.4 & 5.71 & 1.42 & 0.151 \\
+5 & 0.006 & 63.6 & 6.96 & 1.35 & 0.188 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Simulation study}\label{sec:experiments}
+
+\subsection{Setup}
+
+\paragraph{Virtual patients.} $K$ is sampled log-uniformly on $[0.028, 0.27]\,\mathrm{min}^{-1}$, $\rho$ uniformly on
+$[2.35, 4.45]$ and $V_{B0}$ uniformly on $[3.11, 5.56]$~L. The endpoints are taken from the ranges of fitted values
+reported in~\cite{bighamian2016,parvinian2021} ($\rho$ from the crystalloid protocols); sampling uniformly within them
+is a modeling choice. Training and test cohorts are generated from independent seeds.
+
+\paragraph{Unmodeled dynamics.} To create structural model mismatch, the simulated plant contains two synthetic terms
+that the nominal model lacks: the linear fluid shift $Ke$, with $e=\Delta V_B - r_B$, is replaced by the saturating
+$K e_s\tanh(e/e_s)$ with $e_s = 0.005\,V_{B0}$, and a loss $0.02\max\{\Delta V_B,0\}$ (mL/min) leaves the
+intravascular space (with the corresponding loss $/(1+\rho)$ in $r_B$). These terms carry no physiological claim.
+
+\paragraph{Scenario.} A constant-rate bleed removes 10\% of $V_{B0}$ in the first 10~min; each run lasts 120~min.
+$T=0.5$~min, $\tau\in\{1,3,5\}$~min, $\eta$ Gaussian with standard deviation $0.2\%$ or $0.6\%$ of $V_{B0}$,
+$u_{\max}=150$~mL/min, $\Delta u_{\max}=30$~mL/min per step, and $y_{\max}=1\%$. These scenario values are assumed.
+
+\paragraph{Controllers.} (i) PID on the measured volume with anti-windup; (ii) the same controller with a Smith
+predictor built on the nominal model; (iii) the linear MPC; (iv) the MPC with the learned residual. PID and Smith-PID
+gains are re-tuned for every delay and noise level by grid search over $K_p$ and $K_i$ on ten training patients
+(the selected controllers are proportional, the plant already containing an integrator). The MPC settings
+($N=30$, $Q=1$, $R=20$, $W=10^3$, $\lambda=0.6$) are fixed across all settings, with $\lambda$ chosen on training
+patients. All controllers know $V_{B0}$; none knows the patient's $K$ or $\rho$. The MPC uses nominal values
+$K=0.087\,\mathrm{min}^{-1}$, $\rho=3.4$ and the true delay. Problems are solved with CasADi~\cite{casadi} and
+IPOPT~\cite{ipopt}.
+
+\paragraph{Evaluation.} We report the integral of absolute error, $\mathrm{IAE}=T\sum_k|y_k|$ (min), computed on the
+noise-free output, on 15 held-out patients. All controllers see the same patients and the same noise realization.
+Improvements are computed per patient and reported with percentile bootstrap 95\% confidence intervals (20\,000
+resamples).
+
+\subsection{Tracking performance}
+
+Table~\ref{tab:iae} and Figure~\ref{fig:sweep} give the main results, and Table~\ref{tab:paired} the paired
+comparisons. At $\tau=3$ and $5$~min the linear MPC has lower IAE than both classical controllers on every test patient
+and at both noise levels, and the learned residual lowers it further on every patient. The Smith predictor does not
+improve on the re-tuned PID here; it relies on the same mismatched nominal model. At $\tau=1$~min and low noise the
+ordering is different: the tuned PID has a mean IAE of 0.385 against 0.437 for the linear MPC. The advantage of
+predictive control is a property of the long-delay regime.
+
+\begin{table}[t]
+\centering
+\caption{Mean IAE (min) over 15 held-out virtual patients, plant with unmodeled dynamics. The last column is an oracle
+MPC that is given the functional form of the unmodeled dynamics (evaluated at nominal $K$, $\rho$); it is not
+implementable and indicates what learning could gain.}
+\label{tab:iae}
+\begin{tabular}{cc|cccc|c}
+\toprule
+$\tau$ (min) & Noise s.d. & PID & Smith-PID & MPC & MPC + learned & MPC + known form \\
+\midrule
+3 & 0.2\% & 0.733 & 0.791 & 0.668 & \textbf{0.613} & 0.581 \\
+3 & 0.6\% & 0.957 & 1.063 & 0.834 & \textbf{0.800} & 0.730 \\
+5 & 0.2\% & 1.071 & 1.150 & 0.896 & \textbf{0.787} & 0.758 \\
+5 & 0.6\% & 1.191 & 1.376 & 1.034 & \textbf{0.962} & 0.901 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Mean per-patient reduction in IAE (\%) with bootstrap 95\% confidence intervals. In each of the sixteen
+comparisons the first controller was better on all 15 patients.}
+\label{tab:paired}
+\begin{tabular}{cccccc}
+\toprule
+$\tau$ & Noise & MPC vs.\ PID & MPC vs.\ Smith-PID & Learned vs.\ PID & Learned vs.\ MPC \\
+\midrule
+3 & 0.2\% & 8.8 [7.5, 10.1]   & 15.7 [13.8, 17.6] & 16.3 [15.3, 17.4] & 8.2 [7.8, 8.8] \\
+3 & 0.6\% & 13.2 [10.4, 16.0] & 21.7 [18.2, 25.3] & 16.7 [13.7, 19.4] & 4.0 [2.9, 5.2] \\
+5 & 0.2\% & 16.4 [15.4, 17.2] & 22.0 [21.1, 22.9] & 26.6 [25.3, 27.9] & 12.2 [11.4, 13.1] \\
+5 & 0.6\% & 13.2 [11.1, 15.3] & 24.8 [22.8, 26.8] & 19.3 [16.5, 22.0] & 7.1 [5.6, 8.6] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/delay_sweep.pdf}
+\caption{Mean IAE against infusion delay at two noise levels. PID and Smith-PID gains are re-tuned at every point. The
+learned residual was evaluated at $\tau=3$ and $5$~min.}
+\label{fig:sweep}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\linewidth]{figures/trajectories.pdf}
+\caption{One held-out virtual patient, $\tau=5$~min, noise s.d.\ 0.2\%. Top: true blood-volume change. Bottom: commanded
+infusion rate. The predictive controllers infuse earlier and stop earlier.}
+\label{fig:traj}
+\end{figure}
+
+\subsection{How much of the available gain is learned}
+
+The oracle column of Table~\ref{tab:iae} reduces the IAE of the linear MPC by 12--15\%. Giving the oracle each patient's
+true $K$ and $\rho$ in addition changes its IAE by less than 2\%, which suggests that a residual model shared across
+patients is adequate for this plant. Measured against the oracle with true parameters, the learned residual recovers
+64\% and 35\% of the gap at $\tau=3$~min (low and high noise) and 81\% and 58\% at $\tau=5$~min.
+
+On held-out patients, the root-mean-square error of $\hat g$ along closed-loop trajectories is
+$1.95\times10^{-4}\,\mathrm{min}^{-1}$, 29\% of the root-mean-square size of $g$, with a maximum error of
+$1.03\times10^{-3}\,\mathrm{min}^{-1}$. Under wide random excitation, which visits states far outside the closed-loop
+operating region, the maximum error rises to $8.8\times10^{-3}\,\mathrm{min}^{-1}$. Any error bound used in an analysis
+must therefore state the region to which it applies.
+
+As a limited robustness check we changed the plant at test time ($e_s = 0.003\,V_{B0}$, loss coefficient $0.04$)
+without retraining. At $\tau=3$~min the learned MPC still reduced the mean IAE of the linear MPC, by 8.1\% at low noise
+and 4.5\% at high noise. Both plants have the same functional family, so this is evidence against brittleness to a
+moderate change only.
+
+\subsection{Overload}
+
+Table~\ref{tab:overload} reports the fraction of patients for whom the true volume exceeded $y_{\max}$ at any time. At
+high noise the MPC controllers exceed the limit in 53--73\% of runs, with a largest excess of 0.77\% of $V_{B0}$ above
+the limit, and learning does not remove this. The tuned PID exceeds it less often, at the cost of slower restoration.
+The soft constraint with a noise margin is therefore not a safety mechanism. Proposition~\ref{prop:overload} shows what
+a worst-case design would have to give up.
+
+\begin{table}[t]
+\centering
+\caption{Percentage of the 15 held-out patients in whom the overload limit $y_{\max}=1\%$ was exceeded at any time.}
+\label{tab:overload}
+\begin{tabular}{cccccc}
+\toprule
+$\tau$ (min) & Noise s.d. & PID & Smith-PID & MPC & MPC + learned \\
+\midrule
+3 & 0.2\% & 0  & 20 & 20 & 0 \\
+3 & 0.6\% & 33 & 0  & 73 & 60 \\
+5 & 0.2\% & 0  & 60 & 0  & 0 \\
+5 & 0.6\% & 0  & 0  & 53 & 60 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion and limitations}
+
+The results support a specific statement: when the infusion delay is several minutes, a predictive controller that
+models the delay tracks the target volume better than re-tuned classical controllers in this simulation, and a learned
+residual adds a further, smaller improvement. They do not support a claim of improved safety.
+
+The study has important limitations.
+\begin{itemize}
+  \item It is entirely in silico. No animal or patient data were used to evaluate the controllers, and no clinical
+        conclusion should be drawn.
+  \item The unmodeled dynamics are synthetic, and the benefit of learning depends on them.
+  \item The residual model is trained on true simulator states. In practice it would have to be identified from noisy
+        measurements.
+  \item The MPC is given the exact delay. Robustness to an uncertain or time-varying delay was not studied.
+  \item The evaluation uses one hemorrhage scenario for the main comparison, 15 test patients and one noise realization
+        per patient. The same test cohort was used throughout development of the study, although tuning was done on
+        training patients; a confirmatory run on a fresh cohort is warranted.
+  \item The controlled variable is blood volume, which is difficult to measure continuously. The noise model is a
+        simple abstraction of an estimator of relative volume change.
+  \item No stability or recursive-feasibility guarantee is given for the constrained or learning-based MPC; the
+        theoretical results are those stated in Section~4 and no more.
+\end{itemize}
+
+Natural next steps are a chance-constrained or tube-based treatment of overload informed by
+Proposition~\ref{prop:overload}, order-preserving residual models so that the positivity argument carries over to the
+learned model, and delay uncertainty, for which Lyapunov--Krasovskii methods~\cite{fridman2014} are a candidate.
+
+\section{Conclusion}
+
+We studied fluid-resuscitation control with an infusion delay. The sampled blood-volume model is a positive system,
+which makes the limits of overload protection exactly computable, and a delay-augmented MPC with a learned residual
+improved tracking over re-tuned PID and Smith-predictor controllers on held-out virtual patients at delays of 3 and
+5~min. Overload under measurement noise remains the main open problem.
+
+\paragraph{Code availability.} Code, configurations and the trained model will be made available at
+\url{https://github.com/DrPoojaShah/fluid-mpc}.
+
+\begin{thebibliography}{9}
+
+\bibitem{casadi}
+J.~A.~E. Andersson, J.~Gillis, G.~Horn, J.~B. Rawlings, and M.~Diehl.
+CasADi: a software framework for nonlinear optimization and optimal control.
+\emph{Mathematical Programming Computation}, 11(1):1--36, 2019.
+\href{https://doi.org/10.1007/s12532-018-0139-4}{doi:10.1007/s12532-018-0139-4}.
+
+\bibitem{bighamian2016}
+R.~Bighamian, A.~T. Reisner, and J.-O. Hahn.
+A lumped-parameter subject-specific model of blood volume response to fluid infusion.
+\emph{Frontiers in Physiology}, 7:390, 2016.
+\href{https://doi.org/10.3389/fphys.2016.00390}{doi:10.3389/fphys.2016.00390}.
+
+\bibitem{estiri2026}
+E.~Estiri and H.~Mirinejad.
+Adaptive uncertainty-aware modeling and stochastic radial basis function predictive control for personalized fluid
+resuscitation.
+arXiv:2609.21821, 2026.
+
+\bibitem{fridman2014}
+E.~Fridman.
+\emph{Introduction to Time-Delay Systems}.
+Birkh\"auser, 2014.
+\href{https://doi.org/10.1007/978-3-319-09393-2}{doi:10.1007/978-3-319-09393-2}.
+
+\bibitem{hewing2020}
+L.~Hewing, K.~P. Wabersich, M.~Menner, and M.~N. Zeilinger.
+Learning-based model predictive control: Toward safe learning in control.
+\emph{Annual Review of Control, Robotics, and Autonomous Systems}, 3:269--296, 2020.
+\href{https://doi.org/10.1146/annurev-control-090419-075625}{doi:10.1146/annurev-control-090419-075625}.
+
+\bibitem{mayne2000}
+D.~Q. Mayne, J.~B. Rawlings, C.~V. Rao, and P.~O.~M. Scokaert.
+Constrained model predictive control: Stability and optimality.
+\emph{Automatica}, 36(6):789--814, 2000.
+\href{https://doi.org/10.1016/S0005-1098(99)00214-9}{doi:10.1016/S0005-1098(99)00214-9}.
+
+\bibitem{parvinian2021}
+B.~Parvinian et al.
+Credibility assessment of a subject-specific mathematical model of blood volume kinetics for prediction of
+physiological response to hemorrhagic shock and fluid resuscitation.
+\emph{Frontiers in Physiology}, 12:705222, 2021.
+\href{https://doi.org/10.3389/fphys.2021.705222}{doi:10.3389/fphys.2021.705222}.
+
+\bibitem{ipopt}
+A.~W\"achter and L.~T. Biegler.
+On the implementation of an interior-point filter line-search algorithm for large-scale nonlinear programming.
+\emph{Mathematical Programming}, 106(1):25--57, 2006.
+\href{https://doi.org/10.1007/s10107-004-0559-y}{doi:10.1007/s10107-004-0559-y}.
+
+\end{thebibliography}
+
+\end{document}
