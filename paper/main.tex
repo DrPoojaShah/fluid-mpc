@@ -33,11 +33,13 @@ hemorrhage rate, and add a neural-network model of the unmodeled dynamics. We sh
 positive system, which yields an exact necessary and sufficient condition for avoiding volume overload over a finite
 horizon under bounded model error, and shows that no controller can give such a guarantee over an infinite horizon
 against persistent model error. We also give a computable $\ell_\infty$ tracking-error bound for the regime in which no
-constraint is active. In simulation on held-out virtual patients with synthetic unmodeled dynamics and delays of 3 and
-5~min, the MPC reduces the integral of absolute error relative to a re-tuned PID controller by 9--16\% on average, and
-the learning-assisted MPC by 16--27\%. Learning improves on the linear MPC by 4--12\%. The MPC controllers exceed the
-overload limit in many high-noise simulations, and we report this as an open limitation. The study is in silico only
-and makes no clinical claims.
+constraint is active. In simulation on 100 previously unused virtual patients with synthetic unmodeled dynamics and
+delays of 3 and 5~min, the MPC reduces the integral of absolute error relative to a re-tuned PID controller by 8--16\%
+on average, and the learning-assisted MPC by 15--26\%; learning improves on the linear MPC by 3--12\%, and the
+improvement is repeated across five training seeds. At a delay of 1~min the benefit is not uniform: PID is better at
+low noise. Without further measures the MPC exceeds the overload limit in about half of the high-noise runs; shifting
+the setpoint, with the offset selected on training patients, reduces this to at most 2\% of runs at some cost in
+accuracy at low noise. Underestimating the delay is harmful. The study is in silico only and makes no clinical claims.
 \end{abstract}
 
 \section{Introduction}
@@ -75,8 +77,10 @@ The contributions are:
         (Section~\ref{sec:overload});
   \item a computable tracking-error bound for the unconstrained regime, with an explicit account of its looseness
         (Section~\ref{sec:tracking});
-  \item a simulation study against a re-tuned PID and a re-tuned Smith-predictor PID, with paired per-patient
-        comparisons, an oracle that bounds what learning can gain, and a report of where the controllers fail
+  \item a simulation study on a fresh cohort of 100 virtual patients against a re-tuned PID and a re-tuned
+        Smith-predictor PID, with paired per-patient comparisons, an oracle that bounds what learning can gain,
+        a mitigation of overload and its cost, the effect of a mis-specified delay, two further bleeding patterns, and
+        the sensitivity of the learned improvement to the network's training seed
         (Section~\ref{sec:experiments}).
 \end{enumerate}
 
@@ -278,71 +282,89 @@ is a modeling choice. The unit of $K$ is not printed in~\cite{bighamian2016}; we
 consistent with~\cite{parvinian2021}. The range of $K$ combines fits to group-average human responses with fits to
 individual sheep (excluding the two animals whose fits the authors of~\cite{parvinian2021} judged nonphysiological).
 The lower endpoints of $K$ and $V_{B0}$ come from colloid protocols, so the sampled population is deliberately wider
-than a purely crystalloid one. Training and test cohorts are generated from independent seeds.
+than a purely crystalloid one. Three cohorts are generated from independent seeds: a training cohort (used for all
+tuning and for fitting the residual model), a 15-patient development cohort (used while designing the study), and a
+\emph{fresh} cohort of 100 patients that was generated after the protocol of this section was fixed and was not used
+for any tuning or design decision. All main results below are on the fresh cohort.
 
 \paragraph{Unmodeled dynamics.} To create structural model mismatch, the simulated plant contains two synthetic terms
 that the nominal model lacks: the linear fluid shift $Ke$, with $e=\Delta V_B - r_B$, is replaced by the saturating
 $K e_s\tanh(e/e_s)$ with $e_s = 0.005\,V_{B0}$, and a loss $0.02\max\{\Delta V_B,0\}$ (mL/min) leaves the
 intravascular space (with the corresponding loss $/(1+\rho)$ in $r_B$). These terms carry no physiological claim.
 
-\paragraph{Scenario.} A constant-rate bleed removes 10\% of $V_{B0}$ in the first 10~min; each run lasts 120~min.
-$T=0.5$~min, $\tau\in\{1,3,5\}$~min, $\eta$ Gaussian with standard deviation $0.2\%$ or $0.6\%$ of $V_{B0}$,
-$u_{\max}=150$~mL/min, $\Delta u_{\max}=30$~mL/min per step, and $y_{\max}=1\%$. These scenario values are assumed.
+\paragraph{Scenario.} Unless stated otherwise, a constant-rate bleed removes 10\% of $V_{B0}$ in the first 10~min and
+each run lasts 120~min. $T=0.5$~min, $\tau\in\{1,3,5\}$~min, $\eta$ is Gaussian with standard deviation $0.2\%$ or
+$0.6\%$ of $V_{B0}$, $u_{\max}=150$~mL/min, $\Delta u_{\max}=30$~mL/min per step, and $y_{\max}=1\%$. These scenario
+values are assumed.
 
 \paragraph{Controllers.} (i) PID on the measured volume with anti-windup; (ii) the same controller with a Smith
-predictor built on the nominal model; (iii) the linear MPC; (iv) the MPC with the learned residual. PID and Smith-PID
-gains are re-tuned for every delay and noise level by grid search over $K_p$ and $K_i$ on ten training patients
-(the selected controllers are proportional, the plant already containing an integrator). The MPC settings
-($N=30$, $Q=1$, $R=20$, $W=10^3$, $\lambda=0.6$) are fixed across all settings, with $\lambda$ chosen on training
-patients. All controllers know $V_{B0}$; none knows the patient's $K$ or $\rho$. The MPC uses nominal values
-$K=0.087\,\mathrm{min}^{-1}$, $\rho=3.4$ and the true delay. Problems are solved with CasADi~\cite{casadi} and
-IPOPT~\cite{ipopt}.
+predictor built on the nominal model; (iii) the linear MPC; (iv) the MPC with the learned residual; and, for
+reference, (v) an oracle MPC given the functional form of the unmodeled dynamics (evaluated at the nominal $K$ and
+$\rho$), which is not implementable. PID and Smith-PID gains are re-tuned for every delay and noise level by grid
+search over $K_p$ and $K_i$ on training patients (the selected controllers are proportional, the plant already
+containing an integrator). The MPC settings ($N=30$, $Q=1$, $R=20$, $W=10^3$, $\lambda=0.6$) are fixed across all
+settings, with $\lambda$ chosen on training patients. All controllers know $V_{B0}$; none knows the patient's $K$ or
+$\rho$. The MPC uses nominal values $K=0.087\,\mathrm{min}^{-1}$, $\rho=3.4$ and, unless stated otherwise, the true
+delay. The residual network was trained once, at $\tau=3$~min, and is used unchanged at $\tau=1$ and $5$~min. Problems
+are solved with CasADi~\cite{casadi} and IPOPT~\cite{ipopt}; no solver failure occurred in any evaluation run.
 
 \paragraph{Evaluation.} We report the integral of absolute error, $\mathrm{IAE}=T\sum_k|y_k|$ (min), computed on the
-noise-free output, on 15 held-out patients. All controllers see the same patients and the same noise realization.
-Improvements are computed per patient and reported with percentile bootstrap 95\% confidence intervals (20\,000
-resamples).
+noise-free output against the target $0$. All controllers see the same patients and the same noise realization for each
+patient. Improvements are computed per patient and reported with percentile bootstrap 95\% confidence intervals
+(20\,000 resamples). A patient is counted as ``over the limit'' if the noise-free volume exceeds $y_{\max}$ at any
+time.
 
 \subsection{Tracking performance}
 
 Table~\ref{tab:iae} and Figure~\ref{fig:sweep} give the main results, and Table~\ref{tab:paired} the paired
-comparisons. At $\tau=3$ and $5$~min the linear MPC has lower IAE than both classical controllers on every test patient
-and at both noise levels, and the learned residual lowers it further on every patient. The Smith predictor does not
-improve on the re-tuned PID here; it relies on the same mismatched nominal model. At $\tau=1$~min and low noise the
-ordering is different: the tuned PID has a mean IAE of 0.385 against 0.437 for the linear MPC. The advantage of
-predictive control is a property of the long-delay regime.
+comparisons. At $\tau=3$ and $5$~min the linear MPC has lower IAE than both classical controllers on every one of the
+100 patients, at both noise levels, and the learned residual lowers it further on 100, 87, 100 and 96 of the 100
+patients in the four settings. The Smith predictor does not improve on the re-tuned PID here; it relies on the same
+mismatched nominal model. The 95\% confidence intervals are narrow, and the percentage improvements agree with those
+on the 15-patient development cohort to within about 1.5 percentage points.
+
+At $\tau=1$~min the picture depends on the noise level. At low noise the tuned PID has a lower IAE than the MPC (0.378
+against 0.427) and better on 97 of 100 patients, whereas at high noise, where the tuned PID gain must be small, the
+MPC improves on it by 20.6\%. The learned residual, trained at $\tau=3$~min, helps at low noise but is 3.1\% worse
+than the linear MPC at high noise. The advantage of predictive control is therefore clearest for delays of several
+minutes.
 
 \begin{table}[t]
 \centering
-\caption{Mean IAE (min) over 15 held-out virtual patients, plant with unmodeled dynamics. The last column is an oracle
-MPC that is given the functional form of the unmodeled dynamics (evaluated at nominal $K$, $\rho$); it is not
-implementable and indicates what learning could gain.}
+\small
+\caption{Mean IAE (min) over the 100 fresh virtual patients. The last column is the oracle MPC (not implementable).
+Smallest implementable value in each row in bold.}
 \label{tab:iae}
 \begin{tabular}{cc|cccc|c}
 \toprule
 $\tau$ (min) & Noise s.d. & PID & Smith-PID & MPC & MPC + learned & MPC + known form \\
 \midrule
-3 & 0.2\% & 0.733 & 0.791 & 0.668 & \textbf{0.613} & 0.581 \\
-3 & 0.6\% & 0.957 & 1.063 & 0.834 & \textbf{0.800} & 0.730 \\
-5 & 0.2\% & 1.071 & 1.150 & 0.896 & \textbf{0.787} & 0.758 \\
-5 & 0.6\% & 1.191 & 1.376 & 1.034 & \textbf{0.962} & 0.901 \\
+1 & 0.2\% & \textbf{0.378} & 0.459 & 0.427 & 0.416 & 0.395 \\
+1 & 0.6\% & 0.742 & 0.805 & \textbf{0.590} & 0.609 & 0.548 \\
+3 & 0.2\% & 0.713 & 0.779 & 0.656 & \textbf{0.604} & 0.570 \\
+3 & 0.6\% & 0.931 & 1.043 & 0.813 & \textbf{0.790} & 0.720 \\
+5 & 0.2\% & 1.054 & 1.129 & 0.885 & \textbf{0.777} & 0.747 \\
+5 & 0.6\% & 1.165 & 1.354 & 1.016 & \textbf{0.952} & 0.891 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{table}[t]
 \centering
-\caption{Mean per-patient reduction in IAE (\%) with bootstrap 95\% confidence intervals. In each of the sixteen
-comparisons the first controller was better on all 15 patients.}
+\small
+\caption{Mean per-patient reduction in IAE (\%) with bootstrap 95\% confidence intervals; negative values mean the
+first controller was worse.}
 \label{tab:paired}
 \begin{tabular}{cccccc}
 \toprule
 $\tau$ & Noise & MPC vs.\ PID & MPC vs.\ Smith-PID & Learned vs.\ PID & Learned vs.\ MPC \\
 \midrule
-3 & 0.2\% & 8.8 [7.5, 10.1]   & 15.7 [13.8, 17.6] & 16.3 [15.3, 17.4] & 8.2 [7.8, 8.8] \\
-3 & 0.6\% & 13.2 [10.4, 16.0] & 21.7 [18.2, 25.3] & 16.7 [13.7, 19.4] & 4.0 [2.9, 5.2] \\
-5 & 0.2\% & 16.4 [15.4, 17.2] & 22.0 [21.1, 22.9] & 26.6 [25.3, 27.9] & 12.2 [11.4, 13.1] \\
-5 & 0.6\% & 13.2 [11.1, 15.3] & 24.8 [22.8, 26.8] & 19.3 [16.5, 22.0] & 7.1 [5.6, 8.6] \\
+1 & 0.2\% & $-12.5$ [$-13.6$, $-11.3$] & 7.4 [5.9, 8.9]    & $-9.5$ [$-10.6$, $-8.3$] & 2.7 [2.5, 2.9] \\
+1 & 0.6\% & 20.6 [19.0, 22.2]          & 26.9 [25.4, 28.3] & 18.2 [16.5, 19.9]        & $-3.1$ [$-3.5$, $-2.6$] \\
+3 & 0.2\% & 7.9 [7.5, 8.4]             & 15.9 [15.4, 16.5] & 15.2 [14.8, 15.7]        & 7.9 [7.6, 8.2] \\
+3 & 0.6\% & 12.7 [11.9, 13.6]          & 22.1 [21.0, 23.1] & 15.3 [14.3, 16.3]        & 3.0 [2.5, 3.5] \\
+5 & 0.2\% & 16.1 [15.7, 16.5]          & 21.5 [21.2, 21.9] & 26.4 [25.8, 26.9]        & 12.2 [11.9, 12.6] \\
+5 & 0.6\% & 12.8 [12.1, 13.4]          & 24.8 [24.1, 25.5] & 18.3 [17.4, 19.3]        & 6.4 [5.7, 7.1] \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -350,57 +372,168 @@ $\tau$ & Noise & MPC vs.\ PID & MPC vs.\ Smith-PID & Learned vs.\ PID & Learned 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/delay_sweep.pdf}
-\caption{Mean IAE against infusion delay at two noise levels. PID and Smith-PID gains are re-tuned at every point. The
-learned residual was evaluated at $\tau=3$ and $5$~min.}
+\caption{Mean IAE (with 95\% confidence intervals) against infusion delay at two noise levels, fresh cohort of 100
+patients. PID and Smith-PID gains are re-tuned at every point.}
 \label{fig:sweep}
 \end{figure}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.82\linewidth]{figures/trajectories.pdf}
-\caption{One held-out virtual patient, $\tau=5$~min, noise s.d.\ 0.2\%. Top: true blood-volume change. Bottom: commanded
-infusion rate. The predictive controllers infuse earlier and stop earlier.}
+\caption{One fresh-cohort virtual patient, $\tau=5$~min, noise s.d.\ 0.2\%. Top: true blood-volume change. Bottom:
+commanded infusion rate. The predictive controllers infuse earlier and stop earlier.}
 \label{fig:traj}
 \end{figure}
 
 \subsection{How much of the available gain is learned}
 
-The oracle column of Table~\ref{tab:iae} reduces the IAE of the linear MPC by 12--15\%. Giving the oracle each patient's
-true $K$ and $\rho$ in addition changes its IAE by less than 2\%, which suggests that a residual model shared across
-patients is adequate for this plant. Measured against the oracle with true parameters, the learned residual recovers
-64\% and 35\% of the gap at $\tau=3$~min (low and high noise) and 81\% and 58\% at $\tau=5$~min.
+The oracle column of Table~\ref{tab:iae} reduces the IAE of the linear MPC by 11--16\% at $\tau=3$ and $5$~min. Of
+this gap, the learned residual recovers 60\% and 25\% at $\tau=3$~min (low and high noise) and 78\% and 51\% at
+$\tau=5$~min. On the development cohort, giving the oracle each patient's true $K$ and $\rho$ in addition changed its
+IAE by less than 2\%, which suggests that a residual model shared across patients is adequate for this plant.
 
-On held-out patients, the root-mean-square error of $\hat g$ along closed-loop trajectories is
+To check that the improvement is not a property of one lucky network, the residual network was retrained from five
+different random initializations on the same training data ($\tau=5$~min, noise 0.2\%, 50 fresh patients). The reduction
+in IAE relative to the linear MPC was 12.2, 12.3, 11.2, 14.5 and 11.2\% (each better on all 50 patients; confidence
+intervals of width about 1.2 points). Variation due to the training data themselves was not studied.
+
+On development-cohort patients, the root-mean-square error of $\hat g$ along closed-loop trajectories is
 $1.95\times10^{-4}\,\mathrm{min}^{-1}$, 29\% of the root-mean-square size of $g$, with a maximum error of
 $1.03\times10^{-3}\,\mathrm{min}^{-1}$. Under wide random excitation, which visits states far outside the closed-loop
 operating region, the maximum error rises to $8.8\times10^{-3}\,\mathrm{min}^{-1}$. Any error bound used in an analysis
 must therefore state the region to which it applies.
 
 As a limited robustness check we changed the plant at test time ($e_s = 0.003\,V_{B0}$, loss coefficient $0.04$)
-without retraining. At $\tau=3$~min the learned MPC still reduced the mean IAE of the linear MPC, by 8.1\% at low noise
-and 4.5\% at high noise. Both plants have the same functional family, so this is evidence against brittleness to a
-moderate change only.
+without retraining. At $\tau=3$~min, on the development cohort, the learned MPC still reduced the mean IAE of the
+linear MPC, by 8.1\% at low noise and 4.5\% at high noise. Both plants have the same functional family, so this is
+evidence against brittleness to a moderate change only.
 
 \subsection{Overload}
 
-Table~\ref{tab:overload} reports the fraction of patients for whom the true volume exceeded $y_{\max}$ at any time. At
-high noise the MPC controllers exceed the limit in 53--73\% of runs, with a largest excess of 0.77\% of $V_{B0}$ above
-the limit, and learning does not remove this. The tuned PID exceeds it less often, at the cost of slower restoration.
-The soft constraint with a noise margin is therefore not a safety mechanism. Proposition~\ref{prop:overload} shows what
-a worst-case design would have to give up.
+Table~\ref{tab:overload} reports the fraction of the 100 patients for whom the true volume exceeded $y_{\max}$ at any
+time. At high noise the MPC exceeds the limit in 48--74\% of runs and the learned MPC in 54--62\%, with a largest
+excess of 0.81\% of $V_{B0}$ above the limit; learning does not remove this. The tuned PID exceeds it less often
+($18\%$ at $\tau=3$~min, high noise, and never otherwise), at the cost of slower restoration. The soft constraint with a
+noise margin is therefore not a safety mechanism, and Proposition~\ref{prop:overload} shows what a worst-case design
+would have to give up.
 
 \begin{table}[t]
 \centering
-\caption{Percentage of the 15 held-out patients in whom the overload limit $y_{\max}=1\%$ was exceeded at any time.}
+\small
+\caption{Percentage of the 100 fresh patients in whom the overload limit $y_{\max}=1\%$ was exceeded at any time.}
 \label{tab:overload}
 \begin{tabular}{cccccc}
 \toprule
 $\tau$ (min) & Noise s.d. & PID & Smith-PID & MPC & MPC + learned \\
 \midrule
-3 & 0.2\% & 0  & 20 & 20 & 0 \\
-3 & 0.6\% & 33 & 0  & 73 & 60 \\
-5 & 0.2\% & 0  & 60 & 0  & 0 \\
-5 & 0.6\% & 0  & 0  & 53 & 60 \\
+1 & 0.2\% & 0  & 0  & 3  & 0 \\
+1 & 0.6\% & 0  & 0  & 65 & 54 \\
+3 & 0.2\% & 0  & 16 & 5  & 0 \\
+3 & 0.6\% & 18 & 0  & 74 & 62 \\
+5 & 0.2\% & 0  & 42 & 0  & 0 \\
+5 & 0.6\% & 0  & 0  & 48 & 57 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{A practical mitigation.} A simple measure is to track a target shifted below the limit, $y_{\mathrm{ref}} = -\delta$,
+while still scoring against the true target $0$. The offset $\delta$ was chosen for each controller on training patients
+by a rule fixed in advance: the smallest offset in $\{0, 0.2, \dots, 0.8\}\%$ of $V_{B0}$ for which at most 5\% of
+training patients exceeded the limit at 0.6\% noise (delays of 3 and 5~min pooled). It was then evaluated once on the
+fresh cohort. The selected offsets were 0.2\% (PID), 0.8\% (MPC) and 0.6\% (learned MPC). Table~\ref{tab:safety} shows
+that at high noise this reduces the exceedance to at most 2\% of patients, with a largest excess of 0.11\% of
+$V_{B0}$, and that it lowers IAE, since overshoot is also error. At low noise, where it is not needed, a fixed offset
+costs accuracy (for the MPC, IAE rises from 0.656 to 0.696 at $\tau=3$ and from 0.885 to 1.004 at $\tau=5$~min). The
+offset should therefore depend on the noise level. Against the PID given the same treatment, the MPC is better by
+7.0--20.5\% at three of the four settings but worse by 9.1\% [4.9, 13.6] at $\tau=3$~min and low noise, whereas the
+learned MPC is better by 8.6--30.8\% in all four (confidence intervals above zero throughout; for example 30.4\% [28.7,
+31.9] at $\tau=3$~min, high noise). This mitigation is empirical: it carries no guarantee, and the residual rate of
+1--2\% is specific to this simulator and cohort.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Effect of shifting the setpoint (offsets 0.2\%, 0.8\%, 0.6\% of $V_{B0}$ for PID, MPC, learned MPC, selected
+on training patients). Percentage over the limit and mean IAE (min), before and after.}
+\label{tab:safety}
+\begin{tabular}{llcccc}
+\toprule
+Controller & $\tau$, noise & Over limit before & Over limit after & IAE before & IAE after \\
+\midrule
+PID           & 3, 0.2\% & 0  & 0 & 0.713 & 0.651 \\
+              & 3, 0.6\% & 18 & 2 & 0.931 & 0.835 \\
+              & 5, 0.2\% & 0  & 0 & 1.054 & 1.080 \\
+              & 5, 0.6\% & 0  & 0 & 1.165 & 1.114 \\
+MPC           & 3, 0.2\% & 5  & 0 & 0.656 & 0.696 \\
+              & 3, 0.6\% & 74 & 2 & 0.813 & 0.655 \\
+              & 5, 0.2\% & 0  & 0 & 0.885 & 1.004 \\
+              & 5, 0.6\% & 48 & 0 & 1.016 & 0.883 \\
+MPC + learned & 3, 0.2\% & 0  & 0 & 0.604 & 0.582 \\
+              & 3, 0.6\% & 62 & 2 & 0.790 & 0.576 \\
+              & 5, 0.2\% & 0  & 0 & 0.777 & 0.793 \\
+              & 5, 0.6\% & 57 & 1 & 0.952 & 0.767 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Misspecified delay}
+
+All results above give the MPC the true delay. Table~\ref{tab:delay} and Figure~\ref{fig:mismatch} let the true delay
+be 3~min (noise 0.2\%, 50 fresh patients) and the controllers assume a different value. Assuming a delay that is too
+short is harmful: at 2~min the MPC's IAE is 38\% higher than at the true value, at 1~min it is 137\% higher, and every
+patient exceeds the overload limit. Assuming a delay that is too long is mild: at 4~min the MPC is as good as, or
+slightly better than, at the true value, and at 5~min its IAE is 14\% higher with no overload. The Smith-PID is hurt
+in the same direction but less severely. Since an underestimate is so much worse than an overestimate, a conservative
+(longer) delay estimate is preferable when the delay is uncertain. We did not study delays that vary in time.
+
+\begin{table}[t]
+\centering
+\small
+\caption{True delay 3~min, noise 0.2\%, 50 fresh patients. The PID (tuned at 3~min) has mean IAE 0.723 and 0\% over
+the limit.}
+\label{tab:delay}
+\begin{tabular}{c|cc|cc|cc}
+\toprule
+Delay assumed & \multicolumn{2}{c|}{MPC} & \multicolumn{2}{c|}{MPC + learned} & \multicolumn{2}{c}{Smith-PID} \\
+(min) & IAE & over (\%) & IAE & over (\%) & IAE & over (\%) \\
+\midrule
+1 & 1.570 & 100 & 1.465 & 100 & 0.913 & 100 \\
+2 & 0.913 & 100 & 0.843 & 100 & 0.811 & 98 \\
+3 & 0.663 & 8   & 0.611 & 0   & 0.787 & 22 \\
+4 & 0.655 & 0   & 0.589 & 0   & 0.823 & 10 \\
+5 & 0.754 & 0   & 0.663 & 0   & 0.870 & 10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/delay_mismatch.pdf}
+\caption{Effect of the delay assumed by the controller when the true delay is 3~min (dotted line). Left: mean IAE;
+right: percentage of patients over the overload limit.}
+\label{fig:mismatch}
+\end{figure}
+
+\subsection{Other bleeding patterns}
+
+With the same controllers and settings, we tested a longer, larger bleed (15\% of $V_{B0}$ over 30~min, 150~min run)
+and a double bleed (the standard bleed plus 5\% of $V_{B0}$ over 5~min starting at 50~min), at $\tau=3$~min and noise
+0.2\%, with 50 fresh patients each. The ordering is unchanged (Table~\ref{tab:scen}): the MPC reduces IAE relative to
+PID by 9.6\% [8.3, 11.0] and 7.9\% [7.5, 8.4], and the learned MPC by 14.5\% [13.7, 15.4] and 15.5\% [14.9, 16.0], for the
+long and double bleed. The learned MPC is better than the linear MPC on 48 of 50 and 50 of 50 patients respectively.
+The Smith-PID and the linear MPC exceed the limit for some patients in the double bleed (22\% and 8\%).
+
+\begin{table}[t]
+\centering
+\small
+\caption{Other bleeding patterns, $\tau=3$~min, noise 0.2\%, 50 fresh patients: mean IAE (min) and percentage over the limit.}
+\label{tab:scen}
+\begin{tabular}{lcccc}
+\toprule
+Scenario & PID & Smith-PID & MPC & MPC + learned \\
+\midrule
+Long bleed   & 0.812 (0) & 0.824 (0)  & 0.737 (0) & 0.696 (0) \\
+Double bleed & 1.002 (0) & 1.023 (22) & 0.921 (8) & 0.847 (0) \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -409,7 +542,10 @@ $\tau$ (min) & Noise s.d. & PID & Smith-PID & MPC & MPC + learned \\
 
 The results support a specific statement: when the infusion delay is several minutes, a predictive controller that
 models the delay tracks the target volume better than re-tuned classical controllers in this simulation, and a learned
-residual adds a further, smaller improvement. They do not support a claim of improved safety.
+residual adds a further, smaller improvement that is stable across training seeds. At a delay of 1~min and low noise
+this does not hold. They do not support a claim of improved safety by themselves: without further measures the MPC
+exceeds the overload limit in roughly half of the high-noise runs. A setpoint shift chosen on training patients brings
+this down to at most 2\% in these simulations, but it is a heuristic with a cost, not a guarantee.
 
 The study has important limitations.
 \begin{itemize}
@@ -420,10 +556,15 @@ The study has important limitations.
         the two ratios can differ substantially~\cite{parvinian2021}.
   \item The residual model is trained on true simulator states. In practice it would have to be identified from noisy
         measurements.
-  \item The MPC is given the exact delay. Robustness to an uncertain or time-varying delay was not studied.
-  \item The evaluation uses one hemorrhage scenario for the main comparison, 15 test patients and one noise realization
-        per patient. The same test cohort was used throughout development of the study, although tuning was done on
-        training patients; a confirmatory run on a fresh cohort is warranted.
+  \item Robustness to delay was studied only for a constant misspecification of a known true delay; time-varying or
+        unknown delays were not studied.
+  \item The main comparison uses 100 fresh patients and one noise realization per patient, and the other experiments
+        use 50. The cohort was fixed before the final protocol was run, but earlier design choices (for example the
+        scenario and the form of the unmodeled dynamics) were made while looking at a 15-patient development cohort.
+        The sensitivity of the results to the structure of the synthetic mismatch was not explored beyond one
+        parameter change.
+  \item The setpoint offset was selected with the same simulator that is used to evaluate it, and a different offset
+        is needed at different noise levels.
   \item The controlled variable is blood volume, which is difficult to measure continuously. The noise model is a
         simple abstraction of an estimator of relative volume change.
   \item No stability or recursive-feasibility guarantee is given for the constrained or learning-based MPC; the
@@ -432,14 +573,17 @@ The study has important limitations.
 
 Natural next steps are a chance-constrained or tube-based treatment of overload informed by
 Proposition~\ref{prop:overload}, order-preserving residual models so that the positivity argument carries over to the
-learned model, and delay uncertainty, for which Lyapunov--Krasovskii methods~\cite{fridman2014} are a candidate.
+learned model, identification of the residual from noisy data, and delay uncertainty, for which
+Lyapunov--Krasovskii methods~\cite{fridman2014} are a candidate.
 
 \section{Conclusion}
 
 We studied fluid-resuscitation control with an infusion delay. The sampled blood-volume model is a positive system,
-which makes the limits of overload protection exactly computable, and a delay-augmented MPC with a learned residual
-improved tracking over re-tuned PID and Smith-predictor controllers on held-out virtual patients at delays of 3 and
-5~min. Overload under measurement noise remains the main open problem.
+which makes the limits of overload protection exactly computable. A delay-augmented MPC with a learned residual
+improved tracking over re-tuned PID and Smith-predictor controllers on 100 previously unused virtual patients at delays
+of 3 and 5~min, and the result held for two further bleeding patterns and five training seeds. Overload under
+measurement noise needs an explicit remedy, which we showed only empirically, and an underestimated delay is
+dangerous. Both remain open problems.
 
 \paragraph{Code availability.} Code, configurations and the trained model will be made available at
 \url{https://github.com/DrPoojaShah/fluid-mpc}.

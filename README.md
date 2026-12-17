@@ -4,7 +4,7 @@ ML-assisted model predictive control of intravenous fluid infusion for hemorrhag
 
 **This is a simulation and mathematics study. It makes no clinical claims and uses no patient, animal or clinical data.** Everything runs on virtual patients.
 
-Status: research code in progress. The write-up (preprint) and the theoretical analysis (recursive feasibility, tracking-error bound) are not finished.
+Status: experiments complete; a manuscript draft is in `paper/` (not yet peer reviewed). Theory notes are in `docs/theory.md`, the novelty check in `docs/novelty.md`, and the parameter check in `docs/parameter_check.md`.
 
 ## Problem
 
@@ -38,32 +38,36 @@ y          = dV_B / V_B0 + noise
 
 The MPC minimizes output error and infusion-rate changes over a 15 min horizon, subject to pump level and rate limits and a soft volume-overload limit tightened by a noise margin. The predicted bleed rate is assumed to decay over the horizon (decay factor 0.6, chosen on the training cohort).
 
-## Results so far
+## Results
 
-Mean integral of absolute error (IAE, lower is better) on 15 held-out virtual patients, nonlinear plant. All tuning (PID gains, MPC bleed-decay factor, network training) used the training cohort only. The residual-aware MPC and the oracle are run with the same noise seeds as the others.
+Final experiments (`experiments/run_final.py`, outputs in `results_final/`, summary in `results_final/SUMMARY.md`), nonlinear plant, **100 fresh virtual patients** (cohort seed 3003) that were not used for any tuning. Mean integral of absolute error (IAE, lower is better), noise-free output against target 0:
 
 | Delay | Noise | Tuned PID | Tuned Smith-PID | Linear MPC | MPC + learned residual | MPC + known residual form |
 |---|---|---|---|---|---|---|
-| 3 min | 0.002 | 0.733 | 0.791 | 0.668 | 0.613 | 0.581 |
-| 3 min | 0.006 | 0.957 | 1.063 | 0.834 | 0.800 | 0.730 |
-| 5 min | 0.002 | 1.071 | 1.150 | 0.896 | 0.787 | 0.758 |
-| 5 min | 0.006 | 1.191 | 1.376 | 1.034 | 0.962 | 0.902 |
+| 1 min | 0.2% | 0.378 | 0.459 | 0.427 | 0.416 | 0.395 |
+| 1 min | 0.6% | 0.742 | 0.805 | 0.590 | 0.609 | 0.548 |
+| 3 min | 0.2% | 0.713 | 0.779 | 0.656 | 0.604 | 0.570 |
+| 3 min | 0.6% | 0.931 | 1.043 | 0.813 | 0.790 | 0.720 |
+| 5 min | 0.2% | 1.054 | 1.129 | 0.885 | 0.777 | 0.747 |
+| 5 min | 0.6% | 1.165 | 1.354 | 1.016 | 0.952 | 0.891 |
 
-Findings, with their limits:
+Findings, with their limits (confidence intervals and per-patient win counts are in `results_final/SUMMARY.md`):
 
-- At a short delay (1 min) on the linear plant, a tuned P-only PID matches or beats the MPC. The MPC's advantage appears as the delay grows to 3 to 5 min.
-- The learned residual beat the linear MPC in all 60 held-out runs and recovered 35 to 81 percent of the gain available to a controller that knows the residual exactly. It also helped when the plant's residual was reshaped at test time without retraining (a mild change, saturation-like in both cases).
-- Volume overload at high noise is **not** fixed by learning, and the MPC exceeds the 1 percent overload limit in many high-noise runs (by about 0.2 percent of blood volume). This is a known open issue.
-- Learned-model error bound on held-out patients: largest error 1.0e-3 per min along closed-loop trajectories, 8.8e-3 per min over wide random excitation at extreme states. The theory must state which region it assumes.
+- At delays of 3 and 5 min the linear MPC beats both re-tuned classical controllers on all 100 patients (mean IAE reduction vs PID 8 to 16 percent), and the learned residual reduces it further (3 to 12 percent vs linear MPC). The learned improvement was repeated for 5 network training seeds (11 to 15 percent at 5 min, low noise).
+- At a delay of 1 min and low noise, the tuned PID is better than the MPC (by 12.5 percent). The learned network was trained at 3 min and is 3 percent worse than the linear MPC at 1 min and high noise.
+- **Overload:** at high noise the MPC exceeds the 1 percent overload limit for 48 to 74 percent of patients (largest excess 0.81 percent of blood volume). Shifting the setpoint, with the offset chosen on training patients, reduces this to at most 2 percent, but costs accuracy at low noise and has no guarantee.
+- **Delay mismatch** (true 3 min): assuming a shorter delay is harmful (overload for every patient at 1 or 2 min); assuming 4 or 5 min is mild.
+- The ordering also held for a long bleed and a double bleed.
 
 ## Assumptions and caveats (read before citing anything)
 
-- **Parameter ranges** (`configs/patient_ranges.yaml`) were taken from Bighamian et al. (2016) and Parvinian et al. (2021) via an automated read of the published pages that dropped the equations. **They must be checked by hand against the PDFs.** They are ranges of reported fitted values, not population distributions; sampling uniformly inside them is a modelling choice.
+- **Parameter ranges** (`configs/patient_ranges.yaml`) were checked against the source tables (`docs/parameter_check.md`). They are ranges of reported fitted values, not population distributions; the K range mixes human and sheep fits, and sampling uniformly inside them is a modelling choice.
 - The hemorrhage scenario, noise level, pump limits, delay and the 1 percent overload limit are **assumed**, not taken from the literature.
 - The unmodeled dynamics (saturating fluid shift, urine-like loss) are **synthetic** and chosen only to create structural model mismatch. They carry no physiological claim. How much learning helps depends on how close they are to reality.
 - The residual is learned from simulator states (full state access). A real system would have to learn from estimated states.
 - The MPC terminal cost is heuristic and no terminal set is enforced; the constraint tightening is probabilistic (Gaussian noise), not robust in the worst-case sense.
-- Sweeps use 15 test patients and a few delay and noise settings; confidence intervals have not been computed yet.
+- The final results use one noise realization per patient and one hemorrhage scenario for the main comparison. Earlier design choices were made while looking at a 15-patient development cohort.
+- No safety or stability guarantee holds for the constrained or learning-based MPC; see `docs/theory.md` and the paper for what is proved.
 
 ## Setup
 
@@ -95,19 +99,31 @@ python3 -m experiments.run_headroom
 # Train the residual network and report its error bounds, then evaluate it in the MPC
 python3 -m experiments.train_residual
 python3 -m experiments.run_learned            # add --shift to reshape the plant residual at test time
+
+# Final experiments (about 2.5 hours on 8 processes), then the summary tables
+python3 -m experiments.run_final              # --smoke for a 2-patient trial run
+python3 -m experiments.summarize_final results_final
+
+# Theory checks, paired statistics on the 15-patient development cohort, and the manuscript figures
+python3 -m experiments.run_theory_checks
+python3 -m experiments.paired_stats
+python3 -m experiments.make_figures
 ```
 
-The trained network used for the reported numbers is in `models/residual_net.npz`. The full MPC sweeps take several minutes each.
+The trained network used for the reported numbers is in `models/residual_net.npz`. The PID and Smith-PID gains used by `run_final` are in `configs/tuned_gains.yaml`.
 
 ## Layout
 
 ```
-configs/       patient ranges and scenario settings (baseline, stress, nonlinear)
+configs/       patient ranges, scenario settings, tuned PID gains
 src/           model, patients, simulation, metrics, estimation, learning, controllers/
 experiments/   runnable scripts (see above)
 models/        trained residual network
-tests/         unit tests (24)
-results/       generated figures and CSVs (not tracked)
+tests/         unit tests (31)
+docs/          theory notes, novelty check, parameter check
+paper/         manuscript (LaTeX) and figures
+results_final/ final experiment outputs and SUMMARY.md
+results/       exploratory outputs (not tracked)
 ```
 
 ## References
