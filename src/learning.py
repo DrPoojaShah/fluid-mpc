@@ -133,3 +133,69 @@ def fit_residual_net(X, G, val_mask, hidden=32, epochs=400, lr=3e-3, weight_deca
          net[2].weight.detach().numpy().T.copy(), net[2].bias.detach().numpy().copy(),
          net[4].weight.detach().numpy().T.copy(), net[4].bias.detach().numpy().copy()]
     return ResidualNet([w.astype(float) for w in W]), hist
+
+
+# ------------------------------------------------ learning from noisy measurements only
+def make_output_dataset(patients: list[PatientParams], nominal: tuple[float, float], cfg: SamplingConfig,
+                        residual: PlantResidual | None, episodes_per_patient: int, seed: int,
+                        noise_levels=(0.002, 0.006), u_max: float = 150.0, horizon_min: float = 120.0):
+    """Calibration-style experiments: known infusion and known (controlled) bleeding from rest, observed only
+    through the noisy normalized volume measurement. No true states or residual values are returned.
+    Returns arrays Y [E, n] (measurements), U [E, n] (applied infusion / V_B0), V [E, n] (bleed / V_B0), patient index [E]."""
+    rng = np.random.default_rng(seed)
+    Ys, Us, Vs, Ids = [], [], [], []
+    for pi, p in enumerate(patients):
+        for _ in range(episodes_per_patient):
+            X, U, V, _ = _random_episode(rng, p, cfg, residual, u_max, horizon_min)
+            sigma = float(rng.choice(noise_levels))
+            Ys.append(X[:, 0] / p.V_B0 + sigma * rng.standard_normal(len(U)))
+            Us.append(U / p.V_B0); Vs.append(V / p.V_B0); Ids.append(pi)
+    return np.array(Ys), np.array(Us), np.array(Vs), np.array(Ids)
+
+
+def fit_residual_net_from_outputs(Y, U, V, val_mask, nominal: tuple[float, float], cfg: SamplingConfig,
+                                  hidden=32, epochs=300, lr=3e-3, weight_decay=1e-5, seed=0):
+    """Output-error identification: unroll  x_{k+1} = A x_k + B (u_k - v_k) + T g_hat(x_k)  from rest and
+    minimize the squared error to the noisy measurements (back-propagation through time). Needs only
+    measurements and known inputs. val_mask [E] selects episodes held out for early stopping."""
+    import torch
+    torch.manual_seed(seed)
+    Ad, Bd = discretize_zoh(PatientParams(nominal[0], nominal[1], 1.0), cfg.T)
+    Ad_t, Bd_t = torch.tensor(Ad, dtype=torch.float32), torch.tensor(Bd.ravel(), dtype=torch.float32)
+    Yt, Ut, Vt = (torch.tensor(a, dtype=torch.float32) for a in (Y, U, V))
+    tr, va = torch.tensor(~val_mask), torch.tensor(val_mask)
+    net = torch.nn.Sequential(torch.nn.Linear(2, hidden), torch.nn.Tanh(),
+                              torch.nn.Linear(hidden, hidden), torch.nn.Tanh(),
+                              torch.nn.Linear(hidden, 2))
+    torch.nn.init.zeros_(net[4].weight); torch.nn.init.zeros_(net[4].bias)      # start from g_hat = 0
+    opt = torch.optim.Adam(net.parameters(), lr=lr, weight_decay=weight_decay)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, epochs)
+    T = cfg.T
+
+    def rollout_loss(idx):
+        y, u, v = Yt[idx], Ut[idx], Vt[idx]
+        x = torch.zeros(y.shape[0], 2)
+        err = 0.0
+        for k in range(y.shape[1]):
+            err = err + torch.mean((100 * (y[:, k] - x[:, 0])) ** 2)
+            g = net(x * X_SCALE) / Y_SCALE
+            x = x @ Ad_t.T + (u[:, k] - v[:, k])[:, None] * Bd_t[None, :] + T * g
+        return err / y.shape[1]
+
+    best, best_state, hist = np.inf, None, []
+    for ep in range(epochs):
+        opt.zero_grad()
+        loss = rollout_loss(tr)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(net.parameters(), 5.0)
+        opt.step(); sched.step()
+        with torch.no_grad():
+            val = float(rollout_loss(va))
+        hist.append(val)
+        if val < best:
+            best, best_state = val, {k: x.clone() for k, x in net.state_dict().items()}
+    net.load_state_dict(best_state)
+    W = [net[0].weight.detach().numpy().T.copy(), net[0].bias.detach().numpy().copy(),
+         net[2].weight.detach().numpy().T.copy(), net[2].bias.detach().numpy().copy(),
+         net[4].weight.detach().numpy().T.copy(), net[4].bias.detach().numpy().copy()]
+    return ResidualNet([w.astype(float) for w in W]), hist

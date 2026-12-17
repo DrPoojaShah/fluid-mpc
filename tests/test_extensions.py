@@ -91,3 +91,28 @@ def test_second_hemorrhage_removes_the_right_volume():
     v = hemorrhage_profile(P, sc, 0.5, 240)
     assert np.isclose(v.sum() * 0.5, 0.15 * P.V_B0)
     assert v[60] == 0.0 and v[102] > 0.0
+
+
+def test_variable_delay_conserves_infused_volume_and_default_is_unchanged():
+    from src.model import FluidPlant
+    cfg = SamplingConfig(0.5, 2.0)
+    u = np.r_[np.full(10, 40.0), np.zeros(80)]
+    ref, var = FluidPlant(P, cfg), FluidPlant(P, cfg, delay_fn=lambda k: 4)
+    a = [ref.step(x, 0.0) for x in u]
+    b = [var.step(x, 0.0) for x in u]
+    assert np.allclose(a, b)                      # constant delay_fn == fixed pipe
+    for fn in (lambda k: 4 + (k > 20) * 4, lambda k: 8 - (k > 5) * 6, lambda k: 4 + (k % 7 == 0)):
+        pl = FluidPlant(P, cfg, delay_fn=fn)
+        applied = [pl.step(x, 0.0) for x in u]
+        assert np.isclose(sum(applied) + sum(pl.u_in_transit), u.sum())   # nothing created or lost
+
+
+def test_second_residual_family_numpy_and_casadi_agree():
+    import casadi as ca
+    res = PlantResidual(shift_super=5.0, leak_quad=2.0)
+    xn = np.array([0.012, -0.02])
+    a = res.rate_n(P, xn)
+    x = ca.SX.sym("x", 2)
+    b = np.array(ca.Function("f", [x], [res.rate_n_ca(P, x)])(xn)).ravel()
+    assert np.allclose(a, b, atol=1e-6)
+    assert np.allclose(PlantResidual().rate(P, np.array([30.0, 10.0])), 0.0)

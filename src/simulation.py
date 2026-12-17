@@ -22,6 +22,7 @@ class Scenario:
     hem2_start_min: float = 0.0    # optional second bleed (off when hem2_fraction = 0)
     hem2_fraction: float = 0.0
     hem2_duration_min: float = 0.0
+    delay_ramp: tuple | None = None   # (t_start_min, t_end_min, tau_end_min): true delay moves linearly from cfg.tau
 
     @classmethod
     def from_config(cls, cfg: dict) -> "Scenario":
@@ -49,8 +50,15 @@ def run_closed_loop(p: PatientParams, controller, sc: Scenario, cfg: SamplingCon
     """Simulate one patient. controller.act(y) -> u (mL/min), once per sample."""
     n = int(round(sc.horizon_min / cfg.T))
     v = hemorrhage_profile(p, sc, cfg.T, n)
+    delay_fn = None
+    if sc.delay_ramp is not None:
+        t0, t1, tau_end = sc.delay_ramp
+        def delay_fn(k, t0=t0, t1=t1, tau_end=tau_end):
+            t = k * cfg.T
+            tau = cfg.tau if t <= t0 else tau_end if t >= t1 else cfg.tau + (tau_end - cfg.tau) * (t - t0) / (t1 - t0)
+            return int(round(tau / cfg.T))
     plant = FluidPlant(p, cfg, noise_std=sc.noise_std, rng=np.random.default_rng(seed),
-                       residual=sc.residual)
+                       residual=sc.residual, delay_fn=delay_fn)
     controller.reset()
     out = {k: np.zeros(n) for k in ("t", "dV", "r", "y_meas", "y_true", "u", "v")}
     for k in range(n):
