@@ -59,6 +59,8 @@ Findings, with their limits (confidence intervals and per-patient win counts are
 - **Delay mismatch** (true 3 min): assuming a shorter delay is harmful (overload for every patient at 1 or 2 min); assuming 4 or 5 min is mild.
 - The ordering also held for a long bleed and a double bleed.
 
+**Important qualification (`results_extra/SUMMARY.md`).** A linear MPC whose nominal $(K,\rho)$ is fitted to the same training data, with no neural network, reduces the IAE of the default linear MPC by 4-14% and is 1-3% better than the learned-residual MPC in all four delay/noise settings tested. The network also helps on a plant with no synthetic mismatch. Most of the "learning" gain is therefore nominal-parameter calibration, and a benefit of the nonlinear network beyond that is not demonstrated. An MPC without a delay model is far worse than PID (IAE 3-8 vs 0.7-1.2).
+
 ## Assumptions and caveats (read before citing anything)
 
 - **Parameter ranges** (`configs/patient_ranges.yaml`) were checked against the source tables (`docs/parameter_check.md`). They are ranges of reported fitted values, not population distributions; the K range mixes human and sheep fits, and sampling uniformly inside them is a modelling choice.
@@ -104,6 +106,11 @@ python3 -m experiments.run_learned            # add --shift to reshape the plant
 python3 -m experiments.run_final              # --smoke for a 2-patient trial run
 python3 -m experiments.summarize_final results_final
 
+# Extra checks (about 2 hours): measurement-only training, second mismatch family, no-mismatch control,
+# fitted linear nominal model, varying delay, offset at low noise, MPC without delay model
+python3 -m experiments.run_extra              # --smoke for a trial run
+python3 -m experiments.summarize_extra results_extra results_final
+
 # Theory checks, paired statistics on the 15-patient development cohort, and the manuscript figures
 python3 -m experiments.run_theory_checks
 python3 -m experiments.paired_stats
@@ -119,10 +126,11 @@ configs/       patient ranges, scenario settings, tuned PID gains
 src/           model, patients, simulation, metrics, estimation, learning, controllers/
 experiments/   runnable scripts (see above)
 models/        trained residual network
-tests/         unit tests (31)
+tests/         unit tests (33)
 docs/          theory notes, novelty check, parameter check
 paper/         manuscript (LaTeX) and figures
 results_final/ final experiment outputs and SUMMARY.md
+results_extra/ extra experiment outputs and SUMMARY.md
 results/       exploratory outputs (not tracked)
 ```
 
