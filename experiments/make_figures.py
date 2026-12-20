@@ -95,7 +95,7 @@ def sweep_fig():
 
 def mismatch_fig():
     d = pd.read_csv(ROOT / "results_final" / "delay.csv")
-    fig, ax = plt.subplots(1, 2, figsize=(6.6, 2.8))
+    fig, ax = plt.subplots(1, 2, figsize=(6.6, 3.2), gridspec_kw={"wspace": 0.35})
     for key, col in (("smith", "smith"), ("mpc", "mpc_linear"), ("mpc_learned", "mpc_learned")):
         lab, colr, ls, m = STYLE[col]
         g = d[d.controller == key].groupby("tau_ctrl")
@@ -103,7 +103,8 @@ def mismatch_fig():
         ax[1].plot(g.y_excess.apply(lambda x: 100 * (x > 1e-9).mean()).index,
                    g.y_excess.apply(lambda x: 100 * (x > 1e-9).mean()), color=colr, ls=ls, marker=m, ms=5)
     ax[0].axhline(d[d.controller == "pid"].iae.mean(), color=STYLE["pid"][1], lw=1.4, label="PID (tuned at 3 min)")
-    ax[0].set_ylabel("mean IAE (min)"); ax[0].set_ylim(0, 1.8); ax[0].legend(fontsize=7.5, loc="upper right")
+    ax[0].set_ylabel("mean IAE (min)"); ax[0].set_ylim(0, 1.8)
+    fig.legend(*ax[0].get_legend_handles_labels(), fontsize=7.5, loc="upper center", ncol=4, bbox_to_anchor=(0.5, 1.02))
     ax[1].set_ylabel("patients over the limit (%)")
     for a in ax:
         a.axvline(3, color="#666666", lw=0.8, ls=(0, (1, 2)))

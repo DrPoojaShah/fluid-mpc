@@ -143,4 +143,4 @@ results/       exploratory outputs (not tracked)
 
 ## License
 
-Not yet chosen.
+MIT License. See [LICENSE](LICENSE).

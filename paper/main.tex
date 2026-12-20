@@ -1,4 +1,4 @@
-\documentclass[11pt]{article}
+\documentclass[preprint,11pt]{elsarticle}
 
 \usepackage[margin=1in]{geometry}
 \usepackage[T1]{fontenc}
@@ -6,7 +6,7 @@
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{graphicx}
 \usepackage{booktabs}
-\usepackage{caption}
+\usepackage[font=small,skip=6pt]{caption}
 \usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
 
 \newtheorem{lemma}{Lemma}
@@ -16,34 +16,51 @@
 \theoremstyle{remark}
 \newtheorem{remark}{Remark}
 
-\title{Learning-Assisted Model Predictive Control of Fluid Resuscitation\\
-with Infusion Delay: Overload Limits and a Simulation Study}
-\author{Pooja J. Shah\\ \small [Affiliation] \quad [Corresponding e-mail]}
-\date{Draft, December 2026}
+\biboptions{numbers,sort&compress}
+\journal{Biomedical Signal Processing and Control}
 
 \begin{document}
-\maketitle
+
+\begin{frontmatter}
+
+\title{Delay-Aware Model Predictive Control of Fluid Resuscitation After Hemorrhage: Overload Limits and an Assessment of Learned Residual Dynamics}
+
+\author{Pooja J. Shah\fnref{orcid}}
+\fntext[orcid]{ORCID: \href{https://orcid.org/0000-0001-6802-6379}{0000-0001-6802-6379}}
+\ead{poojashahsrt01@gmail.com}
+\affiliation{organization={Independent Researcher},
+            city={Fairfax},
+            state={VA},
+            country={USA}}
 
 \begin{abstract}
-Automated intravenous fluid infusion after hemorrhage must cope with an unknown bleeding rate, patient-to-patient
-variability, measurement noise, one-sided actuation, and a delay between a pump command and its effect. We study this
-problem for a lumped-parameter blood-volume model extended with an infusion delay. We formulate a model predictive
-controller (MPC) whose prediction model contains the delay, combine it with a Kalman filter that estimates the
-hemorrhage rate, and add a neural-network model of the unmodeled dynamics. We show that the sampled model is a
-positive system, which yields an exact necessary and sufficient condition for avoiding volume overload over a finite
-horizon under bounded model error, and shows that no controller can give such a guarantee over an infinite horizon
-against persistent model error. We also give a computable $\ell_\infty$ tracking-error bound for the regime in which no
-constraint is active. In simulation on 100 previously unused virtual patients with synthetic unmodeled dynamics and
-delays of 3 and 5~min, the MPC reduces the integral of absolute error relative to a re-tuned PID controller by 8--16\%
-on average, and the learning-assisted MPC by 15--26\%; learning improves on the linear MPC by 3--12\%, and the
-improvement is repeated across five training seeds. A control experiment qualifies this: a linear MPC whose nominal
-parameters are fitted to the same training data, with no network, recovers most of the improvement and is 1--3\% better
-than the network, so the benefit of the nonlinear network over a well-calibrated linear model is not shown. At a delay of 1~min the benefit is not uniform: PID is better at
-low noise. Without further measures the MPC exceeds the overload limit in about half of the high-noise runs; shifting
-the setpoint, with the offset selected on training patients, reduces this to at most 2\% of runs at some cost in
-accuracy at low noise. Underestimating the delay is harmful, and an MPC without a delay model performs far worse than
-PID. The study is in silico only and makes no clinical claims.
+Automated fluid infusion after hemorrhage must cope with unknown bleeding, patient variability, measurement noise,
+one-sided actuation and an infusion delay. We study a lumped-parameter blood-volume model with delay, controlled by
+model predictive control (MPC) with Kalman estimation of the bleeding rate and an optional neural-network model of the
+unmodeled dynamics. The sampled model is a positive system, which gives an exact necessary and sufficient condition for
+avoiding volume overload over a finite horizon under bounded model error; no controller can guarantee this over an
+infinite horizon against persistent error. We also bound the tracking error when no constraint is active. On 100 unused
+virtual patients with synthetic unmodeled dynamics and delays of 3 and 5~min, MPC reduced the integral of absolute
+error relative to re-tuned PID by 8--16\%, and learning-assisted MPC by 15--26\%. However, a linear MPC with nominal
+parameters fitted to the same data was 1--3\% better than the network, so a benefit of the network beyond calibration
+is not shown. At a 1~min delay PID is better at low noise. At high noise MPC exceeded the overload limit in about half
+of runs; a setpoint offset chosen on training patients reduced this to at most 2\%, costing accuracy at low noise.
+Underestimating the delay is harmful. The study is in silico only and makes no clinical claims.
 \end{abstract}
+
+\begin{highlights}
+\item Predictive control of fluid resuscitation with an explicit infusion delay
+\item Exact finite-horizon condition for avoiding volume overload
+\item Lower tracking error than re-tuned PID at delays of 3 and 5 min in simulation
+\item A fitted linear model matches the benefit of a learned neural residual
+\end{highlights}
+
+\begin{keyword}
+fluid resuscitation \sep hemorrhage \sep model predictive control \sep infusion delay \sep
+positive systems \sep neural network
+\end{keyword}
+
+\end{frontmatter}
 
 \section{Introduction}
 
@@ -128,12 +145,12 @@ enforced is the subject of Section~\ref{sec:overload}.
 
 \section{Controller}\label{sec:control}
 
-\paragraph{Estimation.} The unknown hemorrhage rate is appended to the state as a random walk, and $(x_k, v_k)$ is
+\paragraph{Estimation} The unknown hemorrhage rate is appended to the state as a random walk, and $(x_k, v_k)$ is
 estimated from the noisy volume measurement by a Kalman filter. Since the commands in transit are known to the
 controller, the delay does not enter the filter. When a residual model is used, its contribution is added to the
 prediction step, giving an extended Kalman filter.
 
-\paragraph{Predictive controller.} At each step, with estimate $(\hat z_k, \hat v_k)$, the controller solves
+\paragraph{Predictive controller} At each step, with estimate $(\hat z_k, \hat v_k)$, the controller solves
 \begin{align}
 \min_{u_{\cdot},\,s_{\cdot}\ge 0}\quad & \sum_{i=0}^{N-1} \Big[ Q\,(y_{i+1}-y_{\mathrm{ref}})^2 + R\,(u_i-u_{i-1})^2
    + W s_i^2 \Big] + \|z_N - z_{\mathrm{ref}}\|_P^2 \label{eq:mpc}\\
@@ -147,7 +164,7 @@ stops. The margin $m$ is three standard deviations of the stationary estimation 
 only. The slack $s$ keeps the problem feasible. $P$ is an LQR cost-to-go; no terminal set is imposed. The applied
 command is projected onto \eqref{eq:pump}, so the pump constraints hold regardless of model error or solver outcome.
 
-\paragraph{Residual model.} $\hat g$ is a multilayer perceptron with two hidden layers of 32 $\tanh$ units, taking the
+\paragraph{Residual model} $\hat g$ is a multilayer perceptron with two hidden layers of 32 $\tanh$ units, taking the
 normalized state $x$ as its only input and shared across patients. It is trained by least squares on one-step
 residuals of \eqref{eq:sampled} from simulated trajectories of training patients under randomized infusion and
 hemorrhage inputs (48 patients, split by patient into 40 for fitting and 8 for early stopping).
@@ -278,7 +295,7 @@ $\tau$ (min) & $\sigma$ & $\gamma_w$ & $\gamma_v$ (min) & $\gamma_\eta$ & Bound 
 
 \subsection{Setup}
 
-\paragraph{Virtual patients.} $K$ is sampled log-uniformly on $[0.028, 0.27]\,\mathrm{min}^{-1}$, $\rho$ uniformly on
+\paragraph{Virtual patients} $K$ is sampled log-uniformly on $[0.028, 0.27]\,\mathrm{min}^{-1}$, $\rho$ uniformly on
 $[2.35, 4.45]$ and $V_{B0}$ uniformly on $[3.11, 5.56]$~L. The endpoints are taken from the ranges of fitted values
 reported in~\cite{bighamian2016,parvinian2021} ($\rho$ from the crystalloid protocols); sampling uniformly within them
 is a modeling choice. The unit of $K$ is not printed in~\cite{bighamian2016}; we take it to be $\mathrm{min}^{-1}$,
@@ -290,17 +307,17 @@ tuning and for fitting the residual model), a 15-patient development cohort (use
 \emph{fresh} cohort of 100 patients that was generated after the protocol of this section was fixed and was not used
 for any tuning or design decision. All main results below are on the fresh cohort.
 
-\paragraph{Unmodeled dynamics.} To create structural model mismatch, the simulated plant contains two synthetic terms
+\paragraph{Unmodeled dynamics} To create structural model mismatch, the simulated plant contains two synthetic terms
 that the nominal model lacks: the linear fluid shift $Ke$, with $e=\Delta V_B - r_B$, is replaced by the saturating
 $K e_s\tanh(e/e_s)$ with $e_s = 0.005\,V_{B0}$, and a loss $0.02\max\{\Delta V_B,0\}$ (mL/min) leaves the
 intravascular space (with the corresponding loss $/(1+\rho)$ in $r_B$). These terms carry no physiological claim.
 
-\paragraph{Scenario.} Unless stated otherwise, a constant-rate bleed removes 10\% of $V_{B0}$ in the first 10~min and
+\paragraph{Scenario} Unless stated otherwise, a constant-rate bleed removes 10\% of $V_{B0}$ in the first 10~min and
 each run lasts 120~min. $T=0.5$~min, $\tau\in\{1,3,5\}$~min, $\eta$ is Gaussian with standard deviation $0.2\%$ or
 $0.6\%$ of $V_{B0}$, $u_{\max}=150$~mL/min, $\Delta u_{\max}=30$~mL/min per step, and $y_{\max}=1\%$. These scenario
 values are assumed.
 
-\paragraph{Controllers.} (i) PID on the measured volume with anti-windup; (ii) the same controller with a Smith
+\paragraph{Controllers} (i) PID on the measured volume with anti-windup; (ii) the same controller with a Smith
 predictor built on the nominal model; (iii) the linear MPC; (iv) the MPC with the learned residual; and, for
 reference, (v) an oracle MPC given the functional form of the unmodeled dynamics (evaluated at the nominal $K$ and
 $\rho$), which is not implementable. PID and Smith-PID gains are re-tuned for every delay and noise level by grid
@@ -311,7 +328,7 @@ $\rho$. The MPC uses nominal values $K=0.087\,\mathrm{min}^{-1}$, $\rho=3.4$ and
 delay. The residual network was trained once, at $\tau=3$~min, and is used unchanged at $\tau=1$ and $5$~min. Problems
 are solved with CasADi~\cite{casadi} and IPOPT~\cite{ipopt}; no solver failure occurred in any evaluation run.
 
-\paragraph{Evaluation.} We report the integral of absolute error, $\mathrm{IAE}=T\sum_k|y_k|$ (min), computed on the
+\paragraph{Evaluation} We report the integral of absolute error, $\mathrm{IAE}=T\sum_k|y_k|$ (min), computed on the
 noise-free output against the target $0$. All controllers see the same patients and the same noise realization for each
 patient. Improvements are computed per patient and reported with percentile bootstrap 95\% confidence intervals
 (20\,000 resamples). A patient is counted as ``over the limit'' if the noise-free volume exceeds $y_{\max}$ at any
@@ -447,7 +464,7 @@ $\tau$ (min) & Noise s.d. & PID & Smith-PID & MPC & MPC + learned \\
 \end{tabular}
 \end{table}
 
-\paragraph{A practical mitigation.} A simple measure is to track a target shifted below the limit, $y_{\mathrm{ref}} = -\delta$,
+\paragraph{A practical mitigation} A simple measure is to track a target shifted below the limit, $y_{\mathrm{ref}} = -\delta$,
 while still scoring against the true target $0$. The offset $\delta$ was chosen for each controller on training patients
 by a rule fixed in advance: the smallest offset in $\{0, 0.2, \dots, 0.8\}\%$ of $V_{B0}$ for which at most 5\% of
 training patients exceeded the limit at 0.6\% noise (delays of 3 and 5~min pooled). It was then evaluated once on the
@@ -495,7 +512,7 @@ short is harmful: at 2~min the MPC's IAE is 38\% higher than at the true value, 
 patient exceeds the overload limit. Assuming a delay that is too long is mild: at 4~min the MPC is as good as, or
 slightly better than, at the true value, and at 5~min its IAE is 14\% higher with no overload. The Smith-PID is hurt
 in the same direction but less severely. Since an underestimate is so much worse than an overestimate, a conservative
-(longer) delay estimate is preferable when the delay is uncertain. We did not study delays that vary in time.
+(longer) delay estimate is preferable when the delay is uncertain. Delays that vary in time or are uncertain are examined in Section~\ref{sec:further}.
 
 \begin{table}[t]
 \centering
@@ -554,14 +571,14 @@ Double bleed & 1.002 (0) & 1.023 (22) & 0.921 (8) & 0.847 (0) \\
 The following experiments use 50 fresh patients (100 for the offset) and the same protocol as above; positive
 percentages denote lower IAE, with paired bootstrap 95\% intervals. Delays are in minutes.
 
-\paragraph{Learning from measurements only.} The residual network used above is trained on true simulator states. We
+\paragraph{Learning from measurements only} The residual network used above is trained on true simulator states. We
 also trained it by output-error identification from noisy measurements of $y$ alone, with the known inputs and bleed
 (three initializations, selected on held-out episodes). Relative to the linear MPC this network reduced the IAE by 4.9
 and 1.3\% ($\tau=3$, low and high noise) and by 9.0 and 4.3\% ($\tau=5$). It was better than the linear MPC on 50 of 50
 patients at low noise but on only 38 and 41 of 50 at high noise, and 1.8--3.6\% worse than the network trained on true
 states. The residual can therefore be identified from noisy outputs in this simulation, with a loss of part of the gain.
 
-\paragraph{A second form of unmodeled dynamics.} We changed the plant to one with a stiffening restoring shift and a
+\paragraph{A second form of unmodeled dynamics} We changed the plant to one with a stiffening restoring shift and a
 quadratic leak (calibrated to a similar root-mean-square size of $g$ in the operating region), retuned PID, and
 evaluated (i)~the network trained on the first family, (ii)~a network retrained on the new plant, and (iii)~an MPC given
 the exact form of the new terms. The network from the first family improved on the linear MPC by 4.0, $-1.1$, 5.4 and
@@ -570,14 +587,14 @@ with the exact form was 1.2--1.9\% \emph{worse} than the linear MPC, so knowledg
 here. The MPC reduced IAE relative to retuned PID by 8.5--28\%. The results on a plant with no synthetic term (second
 control above) are similar.
 
-\paragraph{A linear model fitted to the same data.} As described above, a linear MPC with a fitted nominal model reduced
+\paragraph{A linear model fitted to the same data} As described above, a linear MPC with a fitted nominal model reduced
 the IAE of the default linear MPC by 10.5, 4.3, 13.5 and 7.3\% in the four settings (better on 50, 46, 50 and 50 of 50
 patients), and the network was 2.7, 1.4, 1.6 and 1.0\% worse than it (better than it on at most 16 of 50 patients).
 This was the only comparison in which the network did not improve on its reference, and it limits the claim of this
 paper to the following: a model-based design with a delay model and \emph{calibrated} nominal parameters gives most
 of the benefit, and we did not demonstrate an additional benefit of the neural network.
 
-\paragraph{Uncertain or varying delay.} With noise 0.2\% and controllers assuming $\tau=3$, we simulated a delay that
+\paragraph{Uncertain or varying delay} With noise 0.2\% and controllers assuming $\tau=3$, we simulated a delay that
 rises linearly from 3 to 4.5 min between 5 and 25 min, one that falls from 3 to 1.5 min, and a per-patient true delay
 drawn from $\{2, 2.5, 3, 3.5, 4\}$. Assuming 3 min, every controller exceeded the limit in the rising case (MPC 100\%,
 PID 98\%) and in about 40\% of the uncertain cases. Assuming 4 min for the MPC removed all these violations
@@ -586,11 +603,11 @@ case; for the uncertain case the change in IAE was not significant (1.4\% [$-3.0
 IAE relative to PID by 6.5--9.3\% in all three cases. The conservative assumption of an overestimated delay was thus
 safer, at a price when the delay turned out smaller.
 
-\paragraph{Setpoint offset at low noise.} Applying the selection rule of the overload section at noise 0.2\% (30 training
+\paragraph{Setpoint offset at low noise} Applying the selection rule of the overload section at noise 0.2\% (30 training
 patients, offsets from $0$ to $-0.8\%$) gave an offset of zero for all controllers: the observed violation rate was
 already at most 5\% (5\% for the MPC at $\tau=3$). The offset is thus needed at high noise and not at low noise.
 
-\paragraph{No delay model.} An MPC that ignored the delay ($d=0$ in its prediction model) had mean IAE 3.0--8.0 and
+\paragraph{No delay model} An MPC that ignored the delay ($d=0$ in its prediction model) had mean IAE 3.0--8.0 and
 exceeded the limit in all runs at every setting, compared with 0.66--1.03 for the MPC with the delay model.
 
 \section{Discussion and limitations}
@@ -614,7 +631,7 @@ The study has important limitations.
         the two ratios can differ substantially~\cite{parvinian2021}.
   \item The main residual model is trained on true simulator states. A network identified from noisy outputs kept part
         of the gain, but identification from realistic clinical signals was not studied.
-  \item Delay robustness was studied for a constant misspecification, one linear drift and a discrete set of
+  \item Delay robustness was studied for a constant misspecification, two linear drifts and a discrete set of
         per-patient delays; the controllers did not estimate the delay, and no stability analysis under delay
         uncertainty is given.
   \item The main comparison uses 100 fresh patients and one noise realization per patient, and the other experiments
@@ -644,8 +661,20 @@ nominal model, however, achieved most of the same improvement, so the contributi
 is not established. Overload under measurement noise needs an explicit remedy, which we showed only empirically, and an
 underestimated delay is dangerous. Both remain open problems.
 
-\paragraph{Code availability.} Code, configurations and the trained model will be made available at
+\paragraph{Code availability} Code, configurations and the trained model will be made available at
 \url{https://github.com/DrPoojaShah/fluid-mpc}.
+
+\section*{Declaration of competing interest}
+The author declares no known competing financial interests or personal relationships that could have appeared to
+influence the work reported in this paper.
+
+\section*{Funding}
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit
+sectors.
+
+\section*{CRediT authorship contribution statement}
+\textbf{Pooja J. Shah:} Conceptualization, Methodology, Software, Validation, Formal analysis, Investigation,
+Writing -- original draft, Writing -- review \& editing, Visualization.
 
 \begin{thebibliography}{99}
 
